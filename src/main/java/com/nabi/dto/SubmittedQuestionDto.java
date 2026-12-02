@@ -1,0 +1,61 @@
+package com.nabi.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+import com.nabi.entity.ProblemSubmission;
+import com.nabi.entity.SubmissionFile;
+import com.nabi.entity.SubmittedQuestion;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class SubmittedQuestionDto {
+	private Long questionId;
+	private Long submissionId;
+	private Long fileId;
+	private Long parentQuestionId;
+	private String unitName;
+	private String questionNo;
+	private Integer sortNo;
+	private String questionType;
+	private String passage;
+	private String questionText;
+	private String choices;
+	private String studentAnswer;
+	private String imageRegion;
+	private BigDecimal recognitionConfidence;
+	private Boolean needsReview;
+	private LocalDateTime reviewedAt;
+	private LocalDateTime createdAt;
+	private LocalDateTime updatedAt;
+
+	public SubmittedQuestion toEntity() {
+		return SubmittedQuestion.builder()
+				.questionId(questionId)
+				.submission(submissionId == null ? null : ProblemSubmission.builder().submissionId(submissionId).build())
+				.file(fileId == null ? null : SubmissionFile.builder().fileId(fileId).build())
+				.parentQuestion(parentQuestionId == null ? null : SubmittedQuestion.builder().questionId(parentQuestionId).build())
+				.unitName(unitName)
+				.questionNo(questionNo)
+				.sortNo(sortNo)
+				.questionType(questionType)
+				.passage(passage)
+				.questionText(questionText)
+				.choices(choices)
+				.studentAnswer(studentAnswer)
+				.imageRegion(imageRegion)
+				.recognitionConfidence(recognitionConfidence)
+				.needsReview(needsReview)
+				.reviewedAt(reviewedAt)
+				.createdAt(createdAt)
+				.updatedAt(updatedAt)
+				.build();
+	}
+}

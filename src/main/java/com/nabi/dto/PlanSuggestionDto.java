@@ -1,0 +1,46 @@
+package com.nabi.dto;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+import com.nabi.entity.PlanSuggestion;
+import com.nabi.entity.SubjectPlan;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class PlanSuggestionDto {
+	private Long suggestId;
+	private Long subjectPlanId;
+	private String originType;
+	private String title;
+	private String reason;
+	private Integer estMinutes;
+	private LocalDate startDate;
+	private LocalDate endDate;
+	private String steps;
+	private String status;
+	private LocalDateTime createdAt;
+
+	public PlanSuggestion toEntity() {
+		return PlanSuggestion.builder()
+				.suggestId(suggestId)
+				.subjectPlan(subjectPlanId == null ? null : SubjectPlan.builder().subjectPlanId(subjectPlanId).build())
+				.originType(originType)
+				.title(title)
+				.reason(reason)
+				.estMinutes(estMinutes)
+				.startDate(startDate)
+				.endDate(endDate)
+				.steps(steps)
+				.status(status)
+				.createdAt(createdAt)
+				.build();
+	}
+}
