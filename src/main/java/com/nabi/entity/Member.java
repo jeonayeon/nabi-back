@@ -18,6 +18,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.mypage.MyPageInfoDto;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -150,6 +151,22 @@ public class Member {
 				.providerId(providerId)
 				.fcmToken(fcmToken)
 				.notificationSettings(notificationSettings)
+				.build();
+	}
+	
+	
+	public MyPageInfoDto toMyPageInfoDto() {
+		return MyPageInfoDto.builder()
+				.nickname(nickname)
+				.name(name)
+				.profileImg(profileImg)
+				.schoolLevel(schoolLevel)
+				.email(email)
+				.schoolId(school == null? null : school.getSchoolId())
+				.schoolName(school == null? null : school.getName())
+				.grade(grade)
+				.provider(provider)
+				.statsAgree(statsAgree)
 				.build();
 	}
 }
