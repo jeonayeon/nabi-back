@@ -1,7 +1,8 @@
 package com.nabi.service;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.mypage.MyPageInfoDto;
 
 public interface MypageService {
-	MemberDto mypageInfo(Long memberId) throws Exception;
+	MyPageInfoDto mypageInfo(Long memberId) throws Exception;
 }
