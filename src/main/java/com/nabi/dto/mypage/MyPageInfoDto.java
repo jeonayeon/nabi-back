@@ -18,5 +18,6 @@ public class MyPageInfoDto {
 	private Long schoolId;
 	private String schoolName;
 	private Integer grade;
-
+	private String provider;
+	private Boolean statsAgree;
 }

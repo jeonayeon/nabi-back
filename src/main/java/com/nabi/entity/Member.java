@@ -165,6 +165,8 @@ public class Member {
 				.schoolId(school == null? null : school.getSchoolId())
 				.schoolName(school == null? null : school.getName())
 				.grade(grade)
+				.provider(provider)
+				.statsAgree(statsAgree)
 				.build();
 	}
 }
