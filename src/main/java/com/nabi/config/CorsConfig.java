@@ -19,8 +19,9 @@ public class CorsConfig {
 		config.addAllowedHeader("*");
 		config.addAllowedMethod("*");
 //		config.addExposedHeader(JWTProperties.HEADER_STRING); //react 에서 토큰을 헤더로 받기 위해 반드시 필요
-		source.registerCorsConfiguration("/*", config);
-		source.registerCorsConfiguration("/*/*", config);
+//		source.registerCorsConfiguration("/*", config);
+//		source.registerCorsConfiguration("/*/*", config);
+		source.registerCorsConfiguration("/**", config);
 		
 		return new CorsFilter(source);
 	}
