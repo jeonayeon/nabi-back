@@ -18,7 +18,6 @@ public class SecurityConfig {
             .cors()
             .and()
             .authorizeRequests()
-            .antMatchers("/api/connection-test").permitAll()
             .anyRequest().authenticated()
             .and()
             .formLogin()
