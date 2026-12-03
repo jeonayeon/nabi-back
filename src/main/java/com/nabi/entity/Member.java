@@ -152,4 +152,6 @@ public class Member {
 				.notificationSettings(notificationSettings)
 				.build();
 	}
+	
+	
 }

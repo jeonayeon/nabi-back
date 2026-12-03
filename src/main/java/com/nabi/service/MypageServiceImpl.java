@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 
 import com.google.api.client.util.Value;
 import com.nabi.dto.MemberDto;
+import com.nabi.entity.Member;
 import com.nabi.repository.MemberRepository;
 
 @Service
@@ -18,7 +19,11 @@ public class MypageServiceImpl implements MypageService {
 
 	@Override
 	public MemberDto mypageInfo(Long memberId) throws Exception {
-		Member member = memberRepository.findById(memberId).orElseThrow(()->new Exception())
+		// 1. 회원 찾기
+		Member member = memberRepository.findById(memberId)
+				.orElseThrow(()->new Exception("회원 정보 없음"));
+		
+		// 2. 화면에 보낼 DTO에 옮겨담기
 		return null;
 	}
 	
