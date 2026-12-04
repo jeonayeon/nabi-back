@@ -17,9 +17,7 @@ public class SecurityConfig {
         http
             .cors()
             .and()
-            .csrf().disable()
             .authorizeRequests()
-            .antMatchers("/mypage/**", "/search/**", "/image/**").permitAll()
             .anyRequest().authenticated()
             .and()
             .formLogin()
