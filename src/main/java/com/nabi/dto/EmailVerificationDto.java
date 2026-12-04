@@ -16,7 +16,7 @@ import lombok.NoArgsConstructor;
 @Builder
 public class EmailVerificationDto {
 	private Long verificationId;
-	private Long memberId;
+//	private Long memberId;
 	private String email;
 	private String purpose;
 	private String codeHash;
@@ -29,7 +29,7 @@ public class EmailVerificationDto {
 	public EmailVerification toEntity() {
 		return EmailVerification.builder()
 				.verificationId(verificationId)
-				.member(memberId == null ? null : Member.builder().memberId(memberId).build())
+//				.member(memberId == null ? null : Member.builder().memberId(memberId).build())
 				.email(email)
 				.purpose(purpose)
 				.codeHash(codeHash)

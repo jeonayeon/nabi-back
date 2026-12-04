@@ -38,9 +38,9 @@ public class EmailVerification {
 	@Column(name = "verification_id", nullable = false)
 	private Long verificationId;
 
-	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "member_id")
-	private Member member;
+//	@ManyToOne(fetch = FetchType.LAZY)
+//	@JoinColumn(name = "member_id")
+//	private Member member;
 
 	@Column(name = "email", length = 254, nullable = false)
 	private String email;
@@ -77,7 +77,7 @@ public class EmailVerification {
 	public EmailVerificationDto toDto() {
 		return EmailVerificationDto.builder()
 				.verificationId(verificationId)
-				.memberId(member == null ? null : member.getMemberId())
+//				.memberId(member == null ? null : member.getMemberId())
 				.email(email)
 				.purpose(purpose)
 				.codeHash(codeHash)
