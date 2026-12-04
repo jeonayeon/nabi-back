@@ -6,5 +6,6 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 public interface PlanMakeService {
-	Map<String, List<Map<String, Object>>> getExamList(Long id) throws Exception;
+	List<Map<String, Object>> getExamList(Long id) throws Exception;
+	Map<String, Object> fill(Map<String, Object> data) throws Exception;
 }
