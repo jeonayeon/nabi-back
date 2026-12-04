@@ -17,6 +17,7 @@ import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.nabi.dto.MemberDto;
 import com.nabi.dto.mypage.MyPageInfoDto;
 
@@ -61,6 +62,7 @@ public class Member {
 	@Column(name = "school_level", length = 10)
 	private String schoolLevel;
 
+	@JsonIgnore
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "school_id")
 	private School school;
