@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.web.multipart.MultipartFile;
 
+import com.nabi.dto.InquiryDto;
 import com.nabi.dto.SchoolDto;
 import com.nabi.dto.mypage.MyPageInfoDto;
 
@@ -14,4 +15,7 @@ public interface MypageService {
 	void modifyMyPageInfo(Long memberId, MyPageInfoDto myPageInfoDto, MultipartFile pfile, Boolean delImg) throws Exception;
 	// 학교 검색
 	List<SchoolDto> searchSchool(String keyword) throws Exception;
+	
+	// 문의 등록
+	Long regInquiry(InquiryDto inquiryDto, MultipartFile dfile) throws Exception;
 }

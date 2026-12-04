@@ -18,7 +18,7 @@ public class JWTToken {
 		return JWT.create() // 팔찌 만들기 시작!
 					.withSubject(username) // 1) 팔찌에 이름을 먼저 적고, 
 					.withIssuedAt(new Date(System.currentTimeMillis())) // 2) 발급 시간(지금 팔찌 만드는 시간) 적고,
-					.withIssuedAt(new Date(System.currentTimeMillis()+JWTProperties.ACCESS_EXPIRATION_TIME)) // 3) 만료 시간도 적고,
+					.withExpiresAt(new Date(System.currentTimeMillis()+JWTProperties.ACCESS_EXPIRATION_TIME)) // 3) 만료 시간도 적고,
 					.sign(Algorithm.HMAC512(JWTProperties.SECRET)); // 4) 마지막으로 (시크릿 키로 만든) 도장을 찍고 팔찌를 완성한다!
 	}
 	
@@ -27,7 +27,7 @@ public class JWTToken {
 		return JWT.create() 
 					.withSubject(username) 
 					.withIssuedAt(new Date(System.currentTimeMillis())) 
-					.withIssuedAt(new Date(System.currentTimeMillis()+JWTProperties.REFRESH_EXPIRATION_TIME))
+					.withExpiresAt(new Date(System.currentTimeMillis()+JWTProperties.REFRESH_EXPIRATION_TIME))
 					.sign(Algorithm.HMAC512(JWTProperties.SECRET));
 	}
 
