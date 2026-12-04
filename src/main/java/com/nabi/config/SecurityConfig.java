@@ -28,31 +28,31 @@ import com.nabi.repository.MemberRepository;
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
-	
-	@Autowired
-	private MemberRepository memberRepository;
-	
-	@Autowired
-	private CustomerLogoutHandler customerLogoutHandler;
-	
+   
+   @Autowired
+   private MemberRepository memberRepository;
+   
+   @Autowired
+   private CustomerLogoutHandler customerLogoutHandler;
+   
 
-	
-	
-	
-	// 1. 인증 매니저(AuthenticationManager)를 빈으로 등록
-	//		-> Spring이 이미 만들어 둔 매니저를 꺼내서, 매표소(JwtAuthenticationFilter)에 넘겨주려고 등록
-	@Bean
-	public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
-		return authenticationConfiguration.getAuthenticationManager();
-	}
-	
-	
-	
-	// 2. 경비 규칙(SecurityFilterChain) 설정
+   
+   
+   
+   // 1. 인증 매니저(AuthenticationManager)를 빈으로 등록
+   //      -> Spring이 이미 만들어 둔 매니저를 꺼내서, 매표소(JwtAuthenticationFilter)에 넘겨주려고 등록
+   @Bean
+   public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
+      return authenticationConfiguration.getAuthenticationManager();
+   }
+   
+   
+   
+   // 2. 경비 규칙(SecurityFilterChain) 설정
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, AuthenticationManager authenticationManager) throws Exception {
-    	
-    	//   1) 기본 설정 : CORS 허용 / CSRF 끄기 / 세션 끄기(JWT 쓰니까 세션 불필요)
+       
+       //   1) 기본 설정 : CORS 허용 / CSRF 끄기 / 세션 끄기(JWT 쓰니까 세션 불필요)
         http.cors() // 다른 도메인 접근 허용
             .and()
             .csrf().disable()
@@ -61,8 +61,8 @@ public class SecurityConfig {
         
         //   2) --- 일반 로그인 : formLogin이랑 httpBasic 끄고, 매표소(JwtAuthenticationFilter) 배치
         http.formLogin().disable()
-        	.httpBasic().disable()
-        	.addFilterAt(new JwtAuthenticationFilter(authenticationManager), UsernamePasswordAuthenticationFilter.class);
+           .httpBasic().disable()
+           .addFilterAt(new JwtAuthenticationFilter(authenticationManager), UsernamePasswordAuthenticationFilter.class);
            
         //      --- 소셜 로그인 : OAuth2 설정 (카카오/네이버)
         
@@ -70,17 +70,17 @@ public class SecurityConfig {
         
         //   3) 인가 규칙 : URL별 접근 권한 + 놀이기구 직원(JwtAuthorizationFilter) 배치
         http.addFilter(new JwtAuthorizationFilter(authenticationManager, memberRepository))
-        	.authorizeRequests()
-        	//.antMatchers).authenticated() // 로그인 필수
-        	.antMatchers("/admin/**").access("hasRole('ADMIN')") // "/admin"으로 시작하는 URL은 ADMIN만 접근 가능
-        	.anyRequest().permitAll();
+           .authorizeRequests()
+           //.antMatchers).authenticated() // 로그인 필수
+           .antMatchers("/admin/**").access("hasRole('ADMIN')") // "/admin"으로 시작하는 URL은 ADMIN만 접근 가능
+           .anyRequest().permitAll();
         
         
         //   4) 로그아웃 시, 쿠키 만료(CustomerLogoutHandler) + 리다이렉트 없이 200 OK 반환
         http.logout(logout->logout
-        		.addLogoutHandler(customerLogoutHandler)
-        		.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.OK))
-        		);
+              .addLogoutHandler(customerLogoutHandler)
+              .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.OK))
+              );
         
 
         return http.build();
@@ -91,7 +91,7 @@ public class SecurityConfig {
     // 3. 비밀번호 암호화 도구(BCrypt)를 빈(객체)으로 등록
     @Bean
     public BCryptPasswordEncoder encoderPassword() {
-    	return new BCryptPasswordEncoder();
+       return new BCryptPasswordEncoder();
     }
     
 }
