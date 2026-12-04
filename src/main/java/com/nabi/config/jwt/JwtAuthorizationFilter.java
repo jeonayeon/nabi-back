@@ -46,7 +46,11 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 	// 2. ""로 시작하는 요청만 이 필터를 거치도록 설정 (나머지 요청은 그냥 통과)
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
-		return !(request.getRequestURI().startsWith(""));
+		
+		String uri = request.getRequestURI();
+		return uri.equals("/")
+			 || uri.startsWith("/login")
+			 || uri.startsWith("/join");
 	}
 
 	

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.entity.EmailVerification;
 import com.nabi.service.auth.MemberService;
 
 
@@ -49,6 +50,18 @@ public class MemberController {
 		
 		try {
 			return ResponseEntity.ok(memberService.verifyEmail(email));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/checkEmailCode")
+	public ResponseEntity<Boolean> checkEmailCode(@RequestParam("email") String email,
+												  @RequestParam("emailCode") String emailCode) {
+		
+		try {
+			return ResponseEntity.ok(memberService.checkEmailCode(email, emailCode));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

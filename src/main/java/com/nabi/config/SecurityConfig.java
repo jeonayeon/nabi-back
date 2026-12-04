@@ -82,7 +82,7 @@ public class SecurityConfig {
         		.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.OK))
         		);
         
-        
+
         return http.build();
     }
     
