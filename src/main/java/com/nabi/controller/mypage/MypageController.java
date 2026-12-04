@@ -60,7 +60,7 @@ public class MypageController {
 	}
 	
 	// 문의 등록
-	@PostMapping("/service/inquiry/write")
+	@PostMapping("/mypage/inquiry/write")
 	public ResponseEntity<Long> inquiryReg(@AuthenticationPrincipal PrincipalDetails principal,
 			InquiryDto inquiryDto, @RequestParam(name="dfile", required = false) MultipartFile dfile) {
 		try {
