@@ -52,7 +52,7 @@ public class Member {
 	@Column(name = "name", length = 80)
 	private String name;
 
-	@Column(name = "nickname", length = 30, nullable = false)
+	@Column(name = "nickname", length = 30, nullable = true)
 	private String nickname;
 
 	@Column(name = "profile_img", length = 500)
