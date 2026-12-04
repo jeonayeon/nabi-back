@@ -118,9 +118,6 @@ public class ProblemUploadServiceImpl
         // 중복 파일 검증
         fileValidationUtil.validateDuplicateFiles(files);
 
-        // 중복 파일 검증
-        fileValidationUtil.validateDuplicateFiles(files);
-
         // 1-6. 문제 제출 기본 정보 생성
         ProblemSubmission submission = ProblemSubmission.builder()
                 .member(member)

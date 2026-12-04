@@ -29,9 +29,11 @@ public class SubmittedQuestionDto {
 	private String questionText;
 	private String choices;
 	private String studentAnswer;
+	private String studentSolution;
 	private String imageRegion;
 	private BigDecimal recognitionConfidence;
 	private Boolean needsReview;
+	private String reviewReason;
 	private LocalDateTime reviewedAt;
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
@@ -53,6 +55,7 @@ public class SubmittedQuestionDto {
 				.imageRegion(imageRegion)
 				.recognitionConfidence(recognitionConfidence)
 				.needsReview(needsReview)
+				.reviewReason(reviewReason)
 				.reviewedAt(reviewedAt)
 				.createdAt(createdAt)
 				.updatedAt(updatedAt)

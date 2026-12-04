@@ -76,6 +76,10 @@ public class SubmittedQuestion {
 	@Column(name = "student_answer", columnDefinition = "LONGTEXT")
 	private String studentAnswer;
 
+	// 학생 풀이 과정 (신규 추가)
+	@Column(name = "student_solution", columnDefinition = "LONGTEXT")
+	private String studentSolution;
+
 	@Column(name = "image_region", columnDefinition = "JSON")
 	private String imageRegion;
 
@@ -85,6 +89,10 @@ public class SubmittedQuestion {
 	@ColumnDefault("false")
 	@Column(name = "needs_review", nullable = false, columnDefinition = "BOOLEAN")
 	private Boolean needsReview;
+	
+	// 인식 확인 필요 사유 (신규 추가)
+	@Column(name = "review_reason", columnDefinition = "TEXT")
+	private String reviewReason;
 
 	@Column(name = "reviewed_at")
 	private LocalDateTime reviewedAt;
@@ -117,9 +125,11 @@ public class SubmittedQuestion {
 				.questionText(questionText)
 				.choices(choices)
 				.studentAnswer(studentAnswer)
+				.studentSolution(studentSolution)
 				.imageRegion(imageRegion)
 				.recognitionConfidence(recognitionConfidence)
 				.needsReview(needsReview)
+				.reviewReason(reviewReason)
 				.reviewedAt(reviewedAt)
 				.createdAt(createdAt)
 				.updatedAt(updatedAt)
