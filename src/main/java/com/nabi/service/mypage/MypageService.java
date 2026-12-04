@@ -1,4 +1,4 @@
-package com.nabi.service;
+package com.nabi.service.mypage;
 
 import java.util.List;
 

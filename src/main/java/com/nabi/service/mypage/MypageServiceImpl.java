@@ -1,4 +1,4 @@
-package com.nabi.service;
+package com.nabi.service.mypage;
 
 import java.io.File;
 import java.util.List;
@@ -49,7 +49,6 @@ public class MypageServiceImpl implements MypageService {
 		Member member = memberRepository.findById(memberId)
 				.orElseThrow(()->new Exception("회원 정보 없음"));
 		member.setNickname(myPageInfoDto.getNickname());
-		member.setSchoolLevel(myPageInfoDto.getSchoolLevel());
 		member.setGrade(myPageInfoDto.getGrade());
 		member.setStatsAgree(myPageInfoDto.getStatsAgree());
 		
@@ -67,6 +66,7 @@ public class MypageServiceImpl implements MypageService {
 			School school = schoolRepository.findById(myPageInfoDto.getSchoolId())
 					.orElseThrow(()->new Exception("학교 정보 없음"));
 			member.setSchool(school);
+			member.setSchoolLevel(school.getSchoolLevel());
 		}
 	}
 

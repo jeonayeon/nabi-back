@@ -12,7 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.dto.SchoolDto;
 import com.nabi.dto.mypage.MyPageInfoDto;
-import com.nabi.service.MypageService;
+import com.nabi.service.mypage.MypageService;
 
 @RestController
 public class MypageController {
