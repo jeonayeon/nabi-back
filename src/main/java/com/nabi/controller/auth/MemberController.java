@@ -23,7 +23,7 @@ public class MemberController {
 	
 	// 1. 회원가입
 	@PostMapping("/join")
-	public ResponseEntity<Boolean> join(MemberDto memberDto, @RequestParam(name="profileFile", required=false) MultipartFile profile) {
+	public ResponseEntity<Boolean> join(MemberDto memberDto, @RequestParam(name="profile", required=false) MultipartFile profile) {
 		
 		try {
 			memberService.join(memberDto, profile);

@@ -115,6 +115,8 @@ public class Member {
 
 	@Column(name = "notification_settings", columnDefinition = "JSON")
 	private String notificationSettings;
+	
+
 
 	// DB 기본값(DEFAULT)과 같은 값을 저장 직전에 채움. 비워 둔 채 저장해도 NOT NULL 오류가 나지 않음
 	@PrePersist

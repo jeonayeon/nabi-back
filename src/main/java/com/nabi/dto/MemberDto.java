@@ -40,6 +40,7 @@ public class MemberDto {
 	private String fcmToken;
 	private String notificationSettings;
 
+	
 	public Member toEntity() {
 		return Member.builder()
 				.memberId(memberId)
