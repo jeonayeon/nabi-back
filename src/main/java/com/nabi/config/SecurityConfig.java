@@ -17,6 +17,8 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 import com.nabi.config.jwt.CustomerLogoutHandler;
 import com.nabi.config.jwt.JwtAuthenticationFilter;
 import com.nabi.config.jwt.JwtAuthorizationFilter;
+import com.nabi.config.oauth.OAuth2SuccessHandler;
+import com.nabi.config.oauth.PrincipalOAuth2UserService;
 import com.nabi.repository.MemberRepository;
 
 
@@ -35,6 +37,11 @@ public class SecurityConfig {
    @Autowired
    private CustomerLogoutHandler customerLogoutHandler;
    
+   @Autowired
+   private PrincipalOAuth2UserService principalOAuth2UserService;
+	
+   @Autowired
+   private OAuth2SuccessHandler oAuth2SuccessHandler;
 
    
    
@@ -65,8 +72,16 @@ public class SecurityConfig {
            .addFilterAt(new JwtAuthenticationFilter(authenticationManager), UsernamePasswordAuthenticationFilter.class);
            
         //      --- 소셜 로그인 : OAuth2 설정 (카카오/네이버)
-        
-        
+		http.oauth2Login()
+			.authorizationEndpoint().baseUri("/api/oauth2/authorization") // 로그인 시작 경로
+			.and()
+			.redirectionEndpoint().baseUri("/social/*") // 카카오/네이버가 로그인 끝나고 콜백하는 경로
+			.and()
+			.userInfoEndpoint().userService(principalOAuth2UserService) // 카카오나 네이버로 사용자 정보를 받아 인증 처리
+			.and()
+			.successHandler(oAuth2SuccessHandler); // 인증 성공 후 토큰 만들어 리액트에 전송
+			
+	        
         
         //   3) 인가 규칙 : URL별 접근 권한 + 놀이기구 직원(JwtAuthorizationFilter) 배치
         http.addFilter(new JwtAuthorizationFilter(authenticationManager, memberRepository))
