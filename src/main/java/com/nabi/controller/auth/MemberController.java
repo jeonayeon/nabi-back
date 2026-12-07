@@ -34,7 +34,7 @@ public class MemberController {
 		}
 	}
 	
-	@PostMapping("/doubleId")
+	@PostMapping("/join/doubleId")
 	public ResponseEntity<Boolean> doubleId(@RequestParam("id") String id) {
 		
 		try {
@@ -45,7 +45,7 @@ public class MemberController {
 		}
 	}
 	
-	@PostMapping("/verifyEmail")
+	@PostMapping("/join/verifyEmail")
 	public ResponseEntity<Boolean> verifyEmail(@RequestParam("email") String email) {
 		
 		try {
@@ -56,7 +56,7 @@ public class MemberController {
 		}
 	}
 	
-	@PostMapping("/checkEmailCode")
+	@PostMapping("/join/checkEmailCode")
 	public ResponseEntity<Boolean> checkEmailCode(@RequestParam("email") String email,
 												  @RequestParam("emailCode") String emailCode) {
 		

@@ -53,7 +53,8 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 		return uri.equals("/")
 			 || uri.startsWith("/login")
 			 || uri.startsWith("/join")
-			 || uri.startsWith("/social");
+			 || uri.startsWith("/social")
+			 || uri.startsWith("/image"); // <img> 태그는 axios 인터셉터를 안 거치기 때문에 Authorization 헤더를 실을 방법이 없어서 로그인 여부와 상관없이 그냥 통과시켜야 헤더에 프로필 사진이 제대로 뜸
 	}
 
 	
