@@ -1,9 +1,12 @@
 package com.nabi.repository;
 
+import java.time.LocalDate;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.nabi.entity.MockScore;
 
 public interface MockScoreRepository extends JpaRepository<MockScore, Long> {
-
+	// 같은 시험 중복 확인
+	boolean existsByMember_MemberIdAndExamNameAndExamDate(Long memberId, String examName, LocalDate examDate);
 }
