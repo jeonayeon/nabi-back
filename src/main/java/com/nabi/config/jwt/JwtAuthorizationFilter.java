@@ -204,6 +204,8 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 		// 소셜로그인만 특별히 예외로, 
 		private void createSocialToken(HttpServletRequest request, HttpServletResponse response) throws IOException, ServletException {
 			
+			response.setContentType("application/json; charset=UTF-8"); // 인코딩
+			
 			String tempToken = resolveTokenFromCookie(request, "temp_token");
 			
 			try {
@@ -225,6 +227,7 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 					return;
 				}
 				
+				// temp_token도 무효화
 				ResponseCookie tempTokenCookie = ResponseCookie.from("temp_token", "")
 						.httpOnly(true)
 						.secure(true)

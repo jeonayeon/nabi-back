@@ -115,7 +115,7 @@ public class MypageServiceImpl implements MypageService {
 			inquiryDto.setFileName(fileName);	
 		}
 		Inquiry inquiry = inquiryDto.toEntity(); // dto db에 저장하려고 entity로 변환
-		// inquiryRepository.save(inquiry);
+		inquiryRepository.save(inquiry);
 		
 		return inquiry.getInquiryId();
 	}
