@@ -25,6 +25,13 @@ public class SchoolDto {
 	private LocalDateTime updatedAt;
 	private String schoolCode;
 	private String officeCode;
+	
+	
+	// 회원가입 시, 학교 검색용
+	public SchoolDto(Long schoolId, String name) {
+		this.schoolId = schoolId;
+		this.name = name;
+	}
 
 	public School toEntity() {
 		return School.builder()
