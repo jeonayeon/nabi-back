@@ -8,6 +8,8 @@ import javax.transaction.Transactional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -20,8 +22,10 @@ import com.nabi.entity.School;
 import com.nabi.repository.InquiryRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.SchoolRepository;
+import com.nabi.util.PageInfo;
 
 @Service
+@Transactional
 public class MypageServiceImpl implements MypageService {
 	
 	@Autowired
@@ -36,7 +40,7 @@ public class MypageServiceImpl implements MypageService {
 	@Value("${dupload}")
 	private String dupload;
 	
-	
+	// 내 정보 가져오기
 	@Override
 	public MyPageInfoDto mypageInfo(Long memberId) throws Exception {
 		// 1. 회원 찾기
@@ -46,6 +50,7 @@ public class MypageServiceImpl implements MypageService {
 		return member.toMyPageInfoDto();
 	}
 
+	// 내 정보 수정
 	@Override
 	@Transactional
 	public void modifyMyPageInfo(
@@ -59,6 +64,11 @@ public class MypageServiceImpl implements MypageService {
 		
 		// 프로필 사진(새로 골랐을때)
 		if(pfile != null && !pfile.isEmpty()) {
+			File folder = new File(pupload);
+			if(!folder.exists()) {
+				folder.mkdirs();
+			}
+			
 			String fileName = memberId + "_" + System.currentTimeMillis() + "_" + pfile.getOriginalFilename();
 			File upFile = new File(pupload, fileName);
 			pfile.transferTo(upFile);
@@ -76,6 +86,7 @@ public class MypageServiceImpl implements MypageService {
 		}
 	}
 
+	// 학교 목록 가져오기
 	@Override
 	public List<SchoolDto> searchSchool(String keyword) throws Exception {
 		return schoolRepository.findTop20ByNameContainingOrderByNameAsc(keyword)
@@ -92,20 +103,58 @@ public class MypageServiceImpl implements MypageService {
 	// 문의 등록
 	@Override
 	public Long regInquiry(InquiryDto inquiryDto, MultipartFile dfile) throws Exception {
-		// 첨부파일 있을때
+		// 첨부파일 있을때    
 		if(dfile != null && !dfile.isEmpty()) {
+			File folder = new File(dupload);
+		    if (!folder.exists()) {
+		        folder.mkdirs();
+		    }
 			String fileName = inquiryDto.getMemberId() + "_" + System.currentTimeMillis() + "_" + dfile.getOriginalFilename();
 			File upFile = new File(dupload, fileName);
 			dfile.transferTo(new File(dupload, fileName));
 			inquiryDto.setFileName(fileName);	
 		}
-		
 		Inquiry inquiry = inquiryDto.toEntity(); // dto db에 저장하려고 entity로 변환
-		inquiryRepository.save(inquiry);
+		// inquiryRepository.save(inquiry);
 		
 		return inquiry.getInquiryId();
-		
 	}
-	
+
+	// 문의 목록 가져오기
+	@Override
+	public List<InquiryDto> inquiryList(Long memberId, String status, PageInfo pageInfo) throws Exception {
+		PageRequest pageRequest = PageRequest.of(pageInfo.getCurPage()-1, 10);
+		
+		Page<Inquiry> page;
+		if(status == null || status.equals("전체")) {
+			page = inquiryRepository
+					.findByMember_MemberIdOrderByCreatedAtDesc(memberId, pageRequest);
+		} else {
+			page = inquiryRepository
+					.findByMember_MemberIdAndStatusOrderByCreatedAtDesc(memberId, status, pageRequest);
+		}
+		
+		Integer allPage = page.getTotalPages();
+		Integer startPage = (pageInfo.getCurPage()-1)/10*10+1;
+		Integer endPage = Math.min(startPage+10, allPage);
+		
+		pageInfo.setAllPage(allPage);
+		pageInfo.setStartPage(startPage);
+		pageInfo.setEndPage(endPage);
+		
+		return page
+				.getContent()
+				.stream()
+				.map(i -> i.toDto())
+				.collect(Collectors.toList());
+	}
+
+	@Override
+	public InquiryDto inquiryDownload(Long inquiryId, Long memberId) throws Exception {
+		Inquiry inquiry = inquiryRepository.findByInquiryIdAndMember_MemberId(inquiryId, memberId)
+				.orElseThrow(()->new Exception("문의 없음"));
+		if(inquiry.getFileName() == null) throw new Exception("첨부파일 없음");
+		return inquiry.toDto();
+	}
 
 }
