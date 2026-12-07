@@ -10,4 +10,6 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 	
 	Optional<Member> findByLoginId(String LoginId);
 
+	// 소셜로그인에서 DB에 Provider랑 ProviderId로 사용자 정보 찾는 레파지토리
+	Optional<Member> findByProviderAndProviderId(String provider, String providerId);
 }
