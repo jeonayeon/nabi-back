@@ -1,5 +1,6 @@
 package com.nabi.controller;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -8,7 +9,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.PlanMakeService;
@@ -37,5 +40,39 @@ public class PlanController {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
+	}
+	
+	@PostMapping("/naesinPlaner/toc")
+	public ResponseEntity<Map<String, Object>> naesinPlanerToc (@RequestParam("photos") List<MultipartFile> photos,
+													            @RequestParam String subject,
+													            @RequestParam String bookTitle,
+													            @RequestParam String bookType) {
+		try {
+			return ResponseEntity.ok(planMakeService.toc(photos, subject, bookTitle, bookType));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/naesinPlaner/interpret")
+	public ResponseEntity<Map<String, Object>> interpret(@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planMakeService.interpret(body));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	    
+	}
+	
+	@PostMapping("/naesinPlaner/ratio")
+	public ResponseEntity<Map<String, Object>> ratio(@RequestBody Map<String, Object> body) {
+	    try {
+	        return ResponseEntity.ok(planMakeService.ratio(body));
+	    } catch(Exception e) {
+	        e.printStackTrace();
+	        return ResponseEntity.badRequest().body(null);
+	    }
 	}
 }
