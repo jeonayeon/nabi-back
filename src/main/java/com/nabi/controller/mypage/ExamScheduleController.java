@@ -85,7 +85,7 @@ public class ExamScheduleController {
 		
 		try {
 			Long memberId = principal.getMember().getMemberId();
-			examScheduleService.modiftExamScheduleSubject(examSubjectId, memberId, examScheduleSubjectDto);
+			examScheduleService.modifyExamScheduleSubject(examSubjectId, memberId, examScheduleSubjectDto);
 			return ResponseEntity.ok(true);
 		} catch(Exception e) {
 			e.printStackTrace();

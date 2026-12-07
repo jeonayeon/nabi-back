@@ -52,7 +52,6 @@ public class MypageServiceImpl implements MypageService {
 
 	// 내 정보 수정
 	@Override
-	@Transactional
 	public void modifyMyPageInfo(
 			Long memberId, MyPageInfoDto myPageInfoDto,
 			MultipartFile pfile, Boolean delImg) throws Exception {
@@ -111,11 +110,11 @@ public class MypageServiceImpl implements MypageService {
 		    }
 			String fileName = inquiryDto.getMemberId() + "_" + System.currentTimeMillis() + "_" + dfile.getOriginalFilename();
 			File upFile = new File(dupload, fileName);
-			dfile.transferTo(new File(dupload, fileName));
+			dfile.transferTo(upFile);
 			inquiryDto.setFileName(fileName);	
 		}
 		Inquiry inquiry = inquiryDto.toEntity(); // dto db에 저장하려고 entity로 변환
-		// inquiryRepository.save(inquiry);
+		inquiryRepository.save(inquiry);
 		
 		return inquiry.getInquiryId();
 	}
@@ -136,7 +135,7 @@ public class MypageServiceImpl implements MypageService {
 		
 		Integer allPage = page.getTotalPages();
 		Integer startPage = (pageInfo.getCurPage()-1)/10*10+1;
-		Integer endPage = Math.min(startPage+10, allPage);
+		Integer endPage = Math.min(startPage+9, allPage);
 		
 		pageInfo.setAllPage(allPage);
 		pageInfo.setStartPage(startPage);

@@ -86,7 +86,7 @@ public class ExamScheduleServiceImpl implements ExamScheduleService {
 
 	// 시험 과목 일정 수정
 	@Override
-	public void modiftExamScheduleSubject(Long examSubjectId, Long memberId,
+	public void modifyExamScheduleSubject(Long examSubjectId, Long memberId,
 			ExamScheduleSubjectDto examScheduleSubjectDto) throws Exception {
 		ExamScheduleSubject examScheduleSubject = examScheduleSubjectRepository.findByExamSubjectIdAndMember_MemberId(examSubjectId, memberId)
 				.orElseThrow(()-> new Exception("시험 과목 일정 오류"));
