@@ -20,6 +20,8 @@ public class MockScoreAreaDto {
 	private Long areaScoreId;
 	private Long memberId;
 	private Long mockId;
+	private Integer schoolGrade;
+	private String examKind;
 	private String area;
 	private String subjectCode;
 	private String elective;

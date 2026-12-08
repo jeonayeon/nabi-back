@@ -1,0 +1,275 @@
+package com.nabi.service;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+
+import com.nabi.client.AiRecognitionClient;
+
+import com.nabi.dto.recognition.AiRecognitionResponseDto;
+import com.nabi.dto.recognition.RecognitionFileResultDto;
+
+import com.nabi.entity.ProblemSubmission;
+import com.nabi.entity.RecognitionJob;
+import com.nabi.entity.SubmissionFile;
+
+import com.nabi.repository.ProblemSubmissionRepository;
+import com.nabi.repository.RecognitionJobRepository;
+import com.nabi.repository.SubmissionFileRepository;
+
+import com.nabi.util.FileStorageUtil;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class RecognitionServiceImpl
+        implements RecognitionService {
+
+    private final RecognitionJobRepository recognitionJobRepository;
+
+    private final ProblemSubmissionRepository problemSubmissionRepository;
+
+    private final SubmissionFileRepository submissionFileRepository;
+
+    private final FileStorageUtil fileStorageUtil;
+
+    private final AiRecognitionClient aiRecognitionClient;
+
+    private final RecognitionTransactionService recognitionTransactionService;
+
+
+    // ========================================
+    // 1. AI 문제 인식 작업 실행
+    // ========================================
+
+    @Override
+    public void recognizeSubmission(
+
+        Long jobId,
+        int maxQuestions
+
+    ) {
+
+        // 1-1. 요청값 검증
+        if (jobId == null) {
+
+            throw new IllegalArgumentException(
+                "인식 작업 ID가 필요합니다."
+            );
+        }
+
+        if (maxQuestions < 1 || maxQuestions > 150) {
+
+            throw new IllegalArgumentException(
+                "인식 가능 문항 수가 올바르지 않습니다."
+            );
+        }
+
+
+        // 1-2. 인식 작업 시작
+        boolean started =
+                recognitionTransactionService
+                    .startRecognition(jobId);
+
+
+        // 이미 실행 중이거나 완료된 작업
+        if (!started) {
+
+            log.warn(
+                "인식 작업 실행 생략 - jobId: {}",
+                jobId
+            );
+
+            return;
+        }
+
+
+        try {
+
+            // ========================================
+            // 2. 인식 대상 데이터 조회
+            // ========================================
+
+            RecognitionJob job =
+                    recognitionJobRepository.findById(jobId)
+                        .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                "인식 작업이 존재하지 않습니다."
+                            )
+                        );
+
+
+            ProblemSubmission submission =
+                    problemSubmissionRepository
+                        .findById(job.getSubmissionId())
+                        .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                "문제 제출 정보가 존재하지 않습니다."
+                            )
+                        );
+
+
+            // 2-1. 과목 코드 확인
+            if (submission.getSubjectCode() == null) {
+
+                throw new IllegalStateException(
+                    "선택 과목 정보가 없습니다."
+                );
+            }
+
+            String subjectCode =
+                    submission.getSubjectCode()
+                              .getSubjectCode();
+
+
+            // 2-2. 원본 파일 목록 조회
+            List<SubmissionFile> files =
+                    submissionFileRepository
+                        .findBySubmission_SubmissionIdOrderBySortNoAsc(
+                            submission.getSubmissionId()
+                        );
+
+
+            if (files.isEmpty()) {
+
+                throw new IllegalStateException(
+                    "인식할 원본 파일이 없습니다."
+                );
+            }
+
+
+            // ========================================
+            // 3. 파일별 AI 인식 요청
+            // ========================================
+
+            int remainingQuestions = maxQuestions;
+
+            List<RecognitionFileResultDto> fileResults =
+                    new ArrayList<>();
+
+
+            for (SubmissionFile file : files) {
+
+                // 3-1. 남은 문항 수가 없다면 중단
+                if (remainingQuestions <= 0) {
+
+                    break;
+                }
+
+
+                // 3-2. 저장된 원본 파일 경로 조회
+                Path filePath =
+                        fileStorageUtil.getFilePath(
+                            file.getStorageKey()
+                        );
+
+
+                // 3-3. FastAPI 문제 인식 요청
+                AiRecognitionResponseDto result =
+                        aiRecognitionClient.recognize(
+
+                            filePath,
+
+                            file.getMimeType(),
+
+                            subjectCode,
+
+                            remainingQuestions
+
+                        );
+
+
+                // 3-4. 파일별 인식 결과 저장
+                fileResults.add(
+
+                    RecognitionFileResultDto.builder()
+
+                        .fileId(file.getFileId())
+
+                        .recognitionResult(result)
+
+                        .build()
+
+                );
+
+
+                // 3-5. 남은 인식 가능 문항 수 계산
+                remainingQuestions -=
+                        result.getQuestionCount();
+
+
+                log.info(
+                    "파일 인식 완료 - jobId: {}, fileId: {}, "
+                    + "questionCount: {}, remainingQuestions: {}",
+
+                    jobId,
+
+                    file.getFileId(),
+
+                    result.getQuestionCount(),
+
+                    remainingQuestions
+                );
+            }
+
+
+            // ========================================
+            // 4. AI 인식 결과 DB 저장
+            // ========================================
+
+            if (fileResults.isEmpty()) {
+
+                throw new IllegalStateException(
+                    "저장할 인식 결과가 없습니다."
+                );
+            }
+
+
+            recognitionTransactionService
+                .saveRecognitionResult(
+
+                    jobId,
+
+                    fileResults,
+
+                    maxQuestions
+
+                );
+
+
+            log.info(
+                "AI 문제 인식 작업 완료 - jobId: {}",
+                jobId
+            );
+
+
+        } catch (Exception e) {
+
+            // ========================================
+            // 5. 인식 실패 처리
+            // ========================================
+
+            log.error(
+                "AI 문제 인식 작업 실패 - jobId: {}, type: {}",
+                jobId,
+                e.getClass().getSimpleName()
+            );
+
+            recognitionTransactionService.failRecognition(
+
+                jobId,
+
+                "문제 인식 처리 중 오류가 발생했습니다. ("
+                + e.getClass().getSimpleName()
+                + ")"
+
+            );
+        }
+    }
+
+}

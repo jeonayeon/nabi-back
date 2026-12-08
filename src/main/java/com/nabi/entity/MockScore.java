@@ -43,6 +43,12 @@ public class MockScore {
 	@JoinColumn(name = "member_id", nullable = false)
 	private Member member;
 
+	@Column(name = "school_grade", nullable = false, columnDefinition = "TINYINT")
+	private Integer schoolGrade;
+	
+	@Column(name = "exam_kind", length = 10, nullable = false)
+	private String examKind; // MOCK / SUNEUNG
+	
 	@Column(name = "exam_name", length = 100, nullable = false)
 	private String examName;
 
@@ -67,6 +73,8 @@ public class MockScore {
 		return MockScoreDto.builder()
 				.mockId(mockId)
 				.memberId(member == null ? null : member.getMemberId())
+				.schoolGrade(schoolGrade)
+				.examKind(examKind)
 				.examName(examName)
 				.examDate(examDate)
 				.examOrg(examOrg)
