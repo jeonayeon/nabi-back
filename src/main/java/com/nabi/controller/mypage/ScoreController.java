@@ -257,10 +257,10 @@ public class ScoreController {
 	@PostMapping("/mypage/score/mock/modify/{mockId}")
 	public ResponseEntity<Boolean> mockModify(
 			@AuthenticationPrincipal PrincipalDetails principal,
-			@PathVariable Long mockeId, @RequestBody MockScoreDto mockScoreDto) {		
+			@PathVariable Long mockId, @RequestBody MockScoreDto mockScoreDto) {		
 		try {
 			Long memberId = principal.getMember().getMemberId();
-			scoreService.modifyMock(mockeId, memberId, mockScoreDto);
+			scoreService.modifyMock(mockId, memberId, mockScoreDto);
 			return ResponseEntity.ok(true);
 		} catch(Exception e) {
 			e.printStackTrace();
