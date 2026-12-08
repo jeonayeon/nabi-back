@@ -17,5 +17,22 @@ public interface ScoreService {
 	List<MockScoreDto> getMockList(Long memberId) throws Exception;
 	// 내신 전체 평균
 	Double naesinTotalAvg(Long memberId) throws Exception;
+	// 상세 보기
+	List<SchoolScoreSubjectDto> getNaesinDetail(Long memberId, Long scoreId) throws Exception;
+	List<MockScoreAreaDto> getMockDetail(Long memberId, Long mockId) throws Exception;
+	// 수정
+	void modifyNaesin(Long scoreId, Long memberId, SchoolScoreDto schoolScoreDto) throws Exception;
+	void modifyNaesinSubject(Long subjectScoreId, Long memberId, SchoolScoreSubjectDto schoolScoreSubjectDto) throws Exception;
+	void modifyMock(Long mockeId, Long memberId, MockScoreDto mockScoreDto) throws Exception;
+	void modifyMockSubject(Long areaScoreId, Long memberId, MockScoreAreaDto areaDto) throws Exception;
+	// 수정에 있는 추가
+	Long regNaesinSubject(Long memberId, SchoolScoreSubjectDto subjectDto) throws Exception;
+	Long regMockSubject(Long memberId, MockScoreAreaDto areaDto) throws Exception;
+	
+	// 삭제
+	void deleteNaesin(Long scoreId, Long memberId) throws Exception;
+	void delteNaesinSubject(Long subjectScoreId, Long memberId) throws Exception;
+	void deleteMock(Long mockId, Long memberId) throws Exception;
+	void delteMockSubject(Long areaScoreId, Long memberId) throws Exception;
 }
 

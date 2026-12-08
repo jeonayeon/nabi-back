@@ -2,6 +2,7 @@ package com.nabi.repository;
 
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -12,4 +13,6 @@ public interface SchoolScoreRepository extends JpaRepository<SchoolScore, Long> 
 	boolean existsByMember_MemberIdAndSchoolGradeAndSemester(Long memberId, Integer schoolGrade, Integer semester);
 	// 시험 목록 불러오기
 	List<SchoolScore> findByMember_MemberIdOrderBySchoolGradeDescSemesterDesc(Long memberId);
+	// 수정, 삭제
+	Optional<SchoolScore> findByScoreIdAndMember_MemberId(Long socreId, Long memberId);
 }

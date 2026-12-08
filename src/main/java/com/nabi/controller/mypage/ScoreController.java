@@ -13,6 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -132,6 +133,198 @@ public class ScoreController {
 		} 
 	}
 	
+	// 성적 평균 불러오기
+	@GetMapping("/mypage/score/naesin/avg")
+	public ResponseEntity<Double> naesinTotalAvg(
+			@AuthenticationPrincipal PrincipalDetails principal) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(scoreService.naesinTotalAvg(memberId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+	
+	// 내신 상세
+	@GetMapping("/mypage/score/naesin/{scoreId}")
+	public ResponseEntity<List<SchoolScoreSubjectDto>> getNaesinDetail(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long scoreId) {
+		
+		try {
+			Long memerId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(scoreService.getNaesinDetail(memerId, scoreId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+	
+	// 정시 상세
+	@GetMapping("/mypage/score/mock/{mockId}")
+	public ResponseEntity<List<MockScoreAreaDto>> getMockDetail(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long mockId) {
+		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(scoreService.getMockDetail(memberId, mockId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+	
+	// 내신 학기 학년 수정
+	@PostMapping("/mypage/score/naesin/modify/{scoreId}")
+	public ResponseEntity<Boolean> naesinModify(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long scoreId, @RequestBody SchoolScoreDto schoolScoreDto) {
+		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.modifyNaesin(scoreId, memberId, schoolScoreDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 내신 성적 수정 추가
+	@PostMapping("/mypage/score/naesin/subject/write")
+	public ResponseEntity<Boolean> naesinSubjectWrite(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestBody SchoolScoreSubjectDto subjectDto) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.regNaesinSubject(memberId, subjectDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 내신 성적 수정
+	@PostMapping("/mypage/score/naesin/subject/modify/{subjectScoreId}")
+	public ResponseEntity<Boolean> naesinSubjectModify(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long subjectScoreId, @RequestBody SchoolScoreSubjectDto subjectDto) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.modifyNaesinSubject(subjectScoreId, memberId, subjectDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 내신 삭제
+	@PostMapping("/mypage/score/naesin/delete/{scoreId}")
+	public ResponseEntity<Boolean> naesinDelete(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long scoreId) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.deleteNaesin(scoreId, memberId);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 내신 성적 삭제
+	@PostMapping("/mypage/score/naesin/area/delete/{subjectScoreId}")
+	public ResponseEntity<Boolean> naesinSubjectDelete(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long subjectScoreId) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.delteNaesinSubject(subjectScoreId, memberId);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}	
 	
 	
+	// 정시 정보 수정
+	@PostMapping("/mypage/score/mock/modify/{mockId}")
+	public ResponseEntity<Boolean> mockModify(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long mockeId, @RequestBody MockScoreDto mockScoreDto) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.modifyMock(mockeId, memberId, mockScoreDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 정시 영역 수정 추가
+	@PostMapping("/mypage/score/mock/area/write")
+	public ResponseEntity<Boolean> mockAreaDelete(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestBody MockScoreAreaDto areaDto) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.regMockSubject(memberId, areaDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 정시 성적 수정
+	@PostMapping("/mypage/score/mock/area/modify/{areaScoreId}")
+	public ResponseEntity<Boolean> mockAreaModify(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long areaScoreId, @RequestBody MockScoreAreaDto areaDto) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.modifyMockSubject(areaScoreId, memberId, areaDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 정시 삭제
+	@PostMapping("/mypage/score/mock/delete/{mockId}")
+	public ResponseEntity<Boolean> mockDelete(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long mockId) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.deleteMock(mockId, memberId);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
+	
+	// 정시 영역 삭제	
+	@PostMapping("/mypage/score/mock/area/delete/{areaScoreId}")
+	public ResponseEntity<Boolean> mockAreaDelete(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long areaScoreId) {		
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			scoreService.delteMockSubject(areaScoreId, memberId);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
 }

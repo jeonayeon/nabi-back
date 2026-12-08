@@ -25,7 +25,7 @@ public class PlanMakeQueryRepository {
 	
 	@Autowired
 	private JPAQueryFactory jpaQueryFactory;
-	
+
 	public List<Map<String, Object>> findExamSubjectScheduleList(Long id) {
 		QExamSchedule examSchedule = QExamSchedule.examSchedule;
 		QExamScheduleSubject examScheduleSubject = QExamScheduleSubject.examScheduleSubject;
@@ -96,4 +96,5 @@ public class PlanMakeQueryRepository {
 
 		return new ArrayList<>(result.values());
 	}
+
 }

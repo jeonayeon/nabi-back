@@ -1,5 +1,8 @@
 package com.nabi.repository;
 
+import java.util.List;
+import java.util.Optional;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,4 +15,10 @@ public interface SchoolScoreSubjectRepository extends JpaRepository<SchoolScoreS
 	@Query("select sum(s.rankGrade * s.credit) * 1.0 / sum(s.credit) from SchoolScoreSubject s "
 			+ "where s.member.memberId = :memberId and s.rankGrade is not null and s.credit is not null")
 	Double naesinTotalAvg(@Param("memberId") Long memberId);
+	
+	// 상세 보기
+	List<SchoolScoreSubject> findBySchoolScore_ScoreId(Long scoreId);
+	// 수정 삭제
+	Optional<SchoolScoreSubject> findBySubjectScoreIdAndMember_MemberId(Long subjectScoreId, Long memberId);
+	void deleteBySchoolScore_ScoreId(Long scoreId);
 }
