@@ -1,4 +1,4 @@
-package com.nabi.controller;
+package com.nabi.controller.plan;
 
 import java.util.HashMap;
 import java.util.List;
@@ -17,7 +17,7 @@ import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.PlanMakeService;
 
 @RestController
-public class PlanController {
+public class PlanMakeController {
 	
 	@Autowired
 	private PlanMakeService planMakeService;
@@ -105,4 +105,5 @@ public class PlanController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+
 }

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import com.nabi.repository.PlanRepository;
 import com.nabi.service.PlanMakeService;
 import com.nabi.util.PythonClient;
 
@@ -17,6 +18,9 @@ class NabiApplicationTests {
 	
 	@Autowired
 	private PythonClient pythonClient;
+	
+	@Autowired
+	private PlanRepository planRepository;
 	
 //	@Test
 	void contextLoads() {
@@ -35,5 +39,7 @@ class NabiApplicationTests {
     	Map<String, Object> result = pythonClient.post("/ask", Map.of("message", "안녕"));
     	System.out.println(result);
     }
+    
+    
 
 }

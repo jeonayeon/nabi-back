@@ -23,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nabi.dto.PlanDto;
+import com.nabi.dto.StudyDto;
 import com.nabi.entity.ExamSchedule;
 import com.nabi.entity.Member;
 import com.nabi.entity.Plan;
@@ -34,6 +36,7 @@ import com.nabi.entity.SubjectPlan;
 import com.nabi.repository.PlanMakeQueryRepository;
 import com.nabi.repository.PlanRepository;
 import com.nabi.repository.PlanSuggestionRepository;
+import com.nabi.repository.PlanWeekCheckRepository;
 import com.nabi.repository.StudyRepository;
 import com.nabi.repository.SubjectLearningItemRepository;
 import com.nabi.repository.SubjectPlanRepository;
@@ -199,7 +202,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	    if (n < 2 || n > 3) throw new IllegalArgumentException("과목은 2~3개만 가능해요");
 
 	    int min = (n == 3) ? 15 : 20;
-	    int max = (n == 3) ? 50 : 60;
+	    int max = (n == 3) ? 40 : 60;
 
 	    Map<String, Object> payload = new HashMap<>(body);   // 프런트 값 복사 후 서버 값 덮어쓰기
 	    payload.put("minPct", min);
@@ -520,35 +523,54 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return "기타";
 	}
 
-	/** 제안 재료로 쓸 항목 1개: 항목이 가장 많은 단위 묶음에서 분량이 가장 큰 RANGE, 없으면 첫 RANGE, 그것도 없으면 첫 BOOK */
-	private static Map<String, Object> pickSeedItem(List<Map<String, Object>> items) {
-		Map<String, List<Map<String, Object>>> byUnit = new LinkedHashMap<>();
-		Map<String, Object> firstRange = null, firstBook = null;
-		for (Map<String, Object> it : items) {
-			String type = text(it.get("itemType"));
-			String scope = text(it.get("scopeText"));
-			if ("RANGE".equals(type) && !scope.isEmpty()) {
-				if (firstRange == null) firstRange = it;
-				if (scopeAmount(scope) > 0) byUnit.computeIfAbsent(scopeUnit(scope), k -> new ArrayList<>()).add(it);
-			} else if ("BOOK".equals(type) && firstBook == null) {
-				firstBook = it;
+	// 제안 개수 기준 (모두 임시값. 정해지면 바꾼다)
+	private static final int REC_PER_DAYS = 7;       // 추천(일정에 넣는 제안) 하나당 일수
+	private static final int MAX_RECOMMEND = 4;      // 과목당 추천 상한
+	private static final int EXTRA_OFFER = 2;        // 추천 말고 제안 칸에만 두는 개수 상한
+	private static final int DEFAULT_LECTURE_MINUTES = 30;   // 인강 요일만 있고 분이 없을 때 쓰는 분 (임시)
+
+	private static final Pattern UNIT_AFTER = Pattern.compile("(\\d{1,3})\\s*(?:(?:단원|과(?!목))\\s*)?(?:[~\\-]\\s*(\\d{1,3})\\s*)?(?:단원|과(?!목)|[Ll]esson|[Uu]nit)");
+	private static final Pattern UNIT_BEFORE = Pattern.compile("(?:[Ll]esson|[Uu]nit)\\s*(\\d{1,3})(?:\\s*[~\\-]\\s*(\\d{1,3}))?");
+
+	/**
+	 * 범위 글이 "3~5단원", "2과", "Lesson 3~5"처럼 단원 단위의 숫자 범위 하나일 때 { 시작, 끝 }을 돌려준다.
+	 * 쪽·회·강처럼 다른 단위이거나 범위가 여러 개이거나 읽을 수 없으면 null (그런 항목은 제안의 근거가 없다)
+	 */
+	private static int[] unitRange(String scope) {
+		if (scope.isEmpty() || scope.contains("쪽") || scope.toLowerCase().contains("p.")) return null;
+		int found = 0;
+		int[] r = null;
+		for (Pattern pt : new Pattern[] { UNIT_AFTER, UNIT_BEFORE }) {
+			Matcher m = pt.matcher(scope);
+			while (m.find()) {
+				found++;
+				int a = Integer.parseInt(m.group(1));
+				int b = m.group(2) == null ? a : Integer.parseInt(m.group(2));
+				r = new int[] { Math.min(a, b), Math.max(a, b) };
 			}
 		}
-		List<Map<String, Object>> best = null;
-		for (List<Map<String, Object>> g : byUnit.values()) {
-			if (best == null || g.size() > best.size()) best = g;
-		}
-		if (best != null) {
-			Map<String, Object> pick = best.get(0);
-			for (Map<String, Object> it : best) {
-				if (scopeAmount(text(it.get("scopeText"))) > scopeAmount(text(pick.get("scopeText")))) pick = it;
-			}
-			return pick;
-		}
-		return firstRange != null ? firstRange : firstBook;
+		return found == 1 ? r : null;
 	}
 
-	/** 6번: 과목마다 제안 재료 하나를 골라 파이썬에 한 번에 보낸다 (내신은 "범위 제안"만) */
+	/** 인강 한 번에 듣는 분. 비어 있으면 DEFAULT_LECTURE_MINUTES */
+	private static int lectureMinutesOf(Map<String, Object> it) {
+		int m = intOf(it.get("lectureMinutes"));
+		return m > 0 ? m : DEFAULT_LECTURE_MINUTES;
+	}
+
+	/** 항목의 목차(toc.units)에서 이름이 있는 줄의 이름을 순서대로 모은다. 목차가 없으면 빈 목록 */
+	private static List<String> tocUnitNames(Object toc) {
+		List<String> names = new ArrayList<>();
+		if (!(toc instanceof Map) || !(((Map<?, ?>) toc).get("units") instanceof List)) return names;
+		for (Object u : (List<?>) ((Map<?, ?>) toc).get("units")) {
+			if (!(u instanceof Map)) continue;
+			String n = text(((Map<?, ?>) u).get("name"));
+			if (!n.isEmpty()) names.add(n);
+		}
+		return names;
+	}
+
+	/** 6번: 목차가 있는 단원마다 제안 재료를 만들어 파이썬에 한 번에 보낸다 (내신은 "범위 제안"만). 목차가 없으면 제안하지 않는다 */
 	@Override
 	public Map<String, Object> suggest(Map<String, Object> body) throws Exception {
 		LocalDate today = LocalDate.parse(String.valueOf(body.get("today")));
@@ -572,41 +594,59 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			for (Object x : (List<?>) s.get("items")) {
 				if (x instanceof Map) items.add((Map<String, Object>) x);
 			}
-			Map<String, Object> pick = pickSeedItem(items);
-			if (pick == null) continue;                              // 재료가 없는 과목은 제안하지 않는다
+			// 후보: 목차가 있고 범위가 단원 단위인 RANGE 항목만. 범위의 숫자로 목차 줄(단원 이름)을 고른다. 근거가 없으면 만들지 않는다
+			List<String[]> cands = new ArrayList<>();                   // { itemKey, 단원 이름 }
+			Set<String> seenUnit = new HashSet<>();
+			for (Map<String, Object> it : items) {
+				if (!"RANGE".equals(text(it.get("itemType")))) continue;
+				int[] r = unitRange(text(it.get("scopeText")));
+				List<String> names = tocUnitNames(it.get("toc"));
+				if (r == null || names.isEmpty()) continue;
+				for (int k = r[0]; k <= r[1]; k++) {
+					if (k < 1 || k > names.size()) continue;              // 목차에 없는 번호는 건너뛴다
+					if (seenUnit.add(names.get(k - 1))) cands.add(new String[] { text(it.get("itemKey")), names.get(k - 1) });
+				}
+			}
+			if (cands.isEmpty()) continue;
 
-			String name = text(pick.get("name"));
-			String scope = text(pick.get("scopeText"));
-			String topic = scope.isEmpty() ? name : name + " " + scope;
-			boolean isRange = "RANGE".equals(text(pick.get("itemType")));
+			// 추천 개수: 남은 기간 7일에 하나(1~MAX). 후보가 둘 이상이면 하나는 제안 칸에 남겨 고를 수 있게 한다
+			LocalDate planEnd = text(s.get("planEnd")).isEmpty() ? null : LocalDate.parse(text(s.get("planEnd")));
+			LocalDate from = today;
+			if (!text(s.get("planStart")).isEmpty() && LocalDate.parse(text(s.get("planStart"))).isAfter(from)) from = LocalDate.parse(text(s.get("planStart")));
+			long span = planEnd == null ? 0 : ChronoUnit.DAYS.between(from, planEnd) + 1;
+			int rec = (int) Math.max(1, Math.min(MAX_RECOMMEND, span / REC_PER_DAYS));
+			rec = Math.min(rec, cands.size() >= 2 ? cands.size() - 1 : 1);
+			int total = Math.min(cands.size(), rec + EXTRA_OFFER);
 
-			List<String> facts = new ArrayList<>();
-			List<String> tagFacts = new ArrayList<>();
-			facts.add(SUBJECT_NAME.get(code) + (isRange ? " 시험 범위: " : " 교재: ") + topic);
-			tagFacts.add(isRange ? "시험 범위" : "교재 진도");
 			String examRaw = text(s.get("examDate"));
-			if (!examRaw.isEmpty()) {
-				long left = ChronoUnit.DAYS.between(today, LocalDate.parse(examRaw));
+			long left = examRaw.isEmpty() ? 0 : ChronoUnit.DAYS.between(today, LocalDate.parse(examRaw));
+			for (int n = 0; n < total; n++) {
+				String unitName = cands.get(n)[1];
+				List<String> facts = new ArrayList<>();
+				List<String> tagFacts = new ArrayList<>();
+				facts.add(SUBJECT_NAME.get(code) + " 시험 범위 단원: " + unitName);
+				tagFacts.add("시험 범위");
 				if (left > 0) {
 					facts.add("시험까지 " + left + "일 남음");
 					tagFacts.add("시험 " + left + "일 전");
 				}
+
+				String seedId = code + "-S" + (n + 1);
+				Map<String, Object> seed = new HashMap<>();
+				seed.put("seedId", seedId);
+				seed.put("subject", code);
+				seed.put("topic", unitName);
+				seed.put("facts", facts);
+				seed.put("tagFacts", tagFacts);
+				seeds.add(seed);
+
+				Map<String, Object> meta = new HashMap<>();
+				meta.put("subject", code);
+				meta.put("itemKey", cands.get(n)[0]);
+				meta.put("topic", unitName);
+				meta.put("recommended", n < rec);                      // true면 일정에 넣고, false면 제안 칸에만 둔다
+				info.put(seedId, meta);
 			}
-
-			String seedId = code + "-S";
-			Map<String, Object> seed = new HashMap<>();
-			seed.put("seedId", seedId);
-			seed.put("subject", code);
-			seed.put("topic", topic);
-			seed.put("facts", facts);
-			seed.put("tagFacts", tagFacts);
-			seeds.add(seed);
-
-			Map<String, Object> meta = new HashMap<>();
-			meta.put("subject", code);
-			meta.put("itemKey", pick.get("itemKey"));
-			meta.put("topic", topic);
-			info.put(seedId, meta);
 		}
 
 		Map<String, Object> result = new HashMap<>();
@@ -796,6 +836,17 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		Map<String, List<String>> facts = new LinkedHashMap<>();           // 종류 → 사실 문장들
 		int offCount = 0;
 
+		// 인강 요일만 적고 분을 안 적은 항목은 기본 분으로 잡고, 확인해 볼 점으로 알린다
+		for (PlanSubject s : subjects) {
+			for (Map<String, Object> it : s.items.values()) {
+				if ("LECTURE".equals(text(it.get("itemType"))) && it.get("lectureDays") instanceof List
+						&& !((List<?>) it.get("lectureDays")).isEmpty() && intOf(it.get("lectureMinutes")) <= 0) {
+					addFact(facts, "LECTURE_TIME", SUBJECT_NAME.get(s.code) + " " + text(it.get("name"))
+							+ ": 한 번에 들을 시간을 적지 않아 " + DEFAULT_LECTURE_MINUTES + "분으로 잡음");
+				}
+			}
+		}
+
 		// 2) 날짜마다
 		for (LocalDate d = first; !d.isAfter(last); d = d.plusDays(1)) {
 			final LocalDate day = d;
@@ -836,9 +887,9 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				if (sec == null || !"NORMAL".equals(text(sec.get("kind")))) continue;
 				Set<String> inSection = allocKeys(sec);
 				for (Map<String, Object> it : s.items.values()) {
-					int min = intOf(it.get("lectureMinutes"));
-					if (!"LECTURE".equals(text(it.get("itemType"))) || min <= 0) continue;
+					if (!"LECTURE".equals(text(it.get("itemType")))) continue;
 					if (!(it.get("lectureDays") instanceof List) || !((List<?>) it.get("lectureDays")).contains(wd)) continue;
+					int min = lectureMinutesOf(it);                             // 분을 안 적었으면 기본값
 					if (!inSection.contains(text(it.get("itemKey")))) continue;
 
 					String itemName = text(it.get("name"));
@@ -916,7 +967,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return result;
 	}
 	
-	private static final Set<String> ISSUE_KINDS = Set.of("EXAM_SCHEDULE", "OFF_DAYS", "TIME_SHORT", "OVERLAP", "UNBOUGHT");
+	private static final Set<String> ISSUE_KINDS = Set.of("EXAM_SCHEDULE", "OFF_DAYS", "TIME_SHORT", "OVERLAP", "UNBOUGHT", "LECTURE_TIME");
 
 	/** 5-B: 코드가 찾아 둔 확인할 점(kind, facts)을 카드 제목과 설명으로 바꾼다. body: { subjects: ["KOR", ...], issues: [{kind, facts}] } */
 	@Override
@@ -1034,6 +1085,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		// 3) 코드 배분 (날짜별 슬롯 + 확인할 점)
 		Map<String, Object> alloc = new LinkedHashMap<>(body);
 		alloc.put("labels", labels);
+		alloc.put("suggestions", suggestions.get("suggestions"));   // 제안도 일정에 넣는다
 		Map<String, Object> result = allocateSlots(alloc);
 
 		// 4) 5-B 확인할 점. 실패하면 notes만 비운다
@@ -1057,8 +1109,6 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 
 		result.put("notes", noteList);
 		result.put("suggestions", suggestions.get("suggestions"));
-		List<?> sg = suggestions.get("suggestions") instanceof List ? (List<?>) suggestions.get("suggestions") : new ArrayList<>();
-		((Map<String, Object>) result.get("taskCount")).put("suggest", sg.size());
 		Map<String, Object> fb = new LinkedHashMap<>();
 		fb.put("suggest", Boolean.TRUE.equals(suggestions.get("fallback")));
 		fb.put("label", labelFallback);
@@ -1071,15 +1121,18 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		// ───────────────────── 코드 배분 2단계: 날짜별 과목 분 → 항목별 할 일(슬롯) ─────────────────────
 		private static final Pattern SLICE_RE = Pattern.compile("^(\\D*?)(\\d+)\\s*[~\\-]\\s*(\\d+)(\\D*)$");
 	 
+		private static final int SUGGEST_MINUTES = 30;   // 제안 하나가 하루에 받는 분 (임시)
+		private static final int SUGGEST_DAYS = 1;       // 제안 하나가 걸치는 최대 일수: 하루에 끝낸다 (이어서 하는 건 따로 제안)
 		private static class Slot {
 			String code, itemKey = "", kind, range = "";
 			String piece;                    // null이면 범위를 자르지 않는 항목(구간 범위 문구를 그대로 쓴다)
 			int sectionNo, minutes;
 			boolean fixed;                   // 요일 고정 인강
+			String seedId, suggestTitle;      // 제안 칸이면 값이 있다
 		}
 	 
 		private static boolean isFixedLecture(Map<String, Object> it) {
-			return it != null && "LECTURE".equals(text(it.get("itemType"))) && intOf(it.get("lectureMinutes")) > 0
+			return it != null && "LECTURE".equals(text(it.get("itemType")))     // 분이 비어 있어도 요일이 있으면 고정 인강으로 본다 (분은 lectureMinutesOf)
 					&& it.get("lectureDays") instanceof List && !((List<?>) it.get("lectureDays")).isEmpty();
 		}
 	 
@@ -1134,6 +1187,17 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		}
 	 
 		private static Map<String, Object> slotRow(Slot s, Map<String, Map<String, Map<String, Object>>> itemsOf, Map<?, ?> labels) {
+			if (s.seedId != null) {                                      // 제안 칸은 항목이 아니라 제안의 제목을 쓴다
+				Map<String, Object> r = new LinkedHashMap<>();
+				r.put("subject", s.code);
+				r.put("itemKey", null);
+				r.put("itemType", null);
+				r.put("title", s.suggestTitle);
+				r.put("minutes", s.minutes);
+				r.put("fixed", false);
+				r.put("seedId", s.seedId);
+				return r;
+			}
 			Map<String, Object> item = itemsOf.getOrDefault(s.code, new HashMap<>()).get(s.itemKey);
 			String title;
 			if (s.itemKey.isEmpty()) {
@@ -1193,6 +1257,38 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				itemsOf.put(code, its);
 			}
 	 
+			// 제안이 들어갈 날짜: 추천(recommended)만 일정에 넣는다. 과목마다 일반 구간에서 시간이 있는 날을 모아
+			// 추천 개수로 고르게 나눠 각 추천이 앞에서부터 최대 SUGGEST_DAYS일을 쓴다 (추천끼리 날짜가 겹치지 않는다)
+			List<Map<String, Object>> allSug = new ArrayList<>();
+			Map<String, List<Map<String, Object>>> recOf = new HashMap<>();
+			if (body.get("suggestions") instanceof List) {
+				for (Object o : (List<?>) body.get("suggestions")) {
+					Map<String, Object> sg = (Map<String, Object>) o;
+					allSug.add(sg);
+					if (Boolean.TRUE.equals(sg.get("recommended"))) {
+						recOf.computeIfAbsent(text(sg.get("subject")), k -> new ArrayList<>()).add(sg);
+					}
+				}
+			}
+			Map<String, Set<String>> sugDays = new HashMap<>();                   // seedId → 날짜들
+			for (Map.Entry<String, List<Map<String, Object>>> e : recOf.entrySet()) {
+				String code = e.getKey();
+				List<String> eligible = new ArrayList<>();
+				for (Map<String, Object> row : days) {
+					LocalDate day = LocalDate.parse(text(row.get("date")));
+					Map<String, Object> sec = sectionContaining(sectionsOf.get(code), day);
+					if (sec == null || !"NORMAL".equals(text(sec.get("kind")))) continue;
+					if (intOf(((Map<?, ?>) row.get("minutes")).get(code)) > 0) eligible.add(day.toString());
+				}
+				int rec = e.getValue().size();
+				int per = Math.max(1, eligible.size() / rec);
+				for (int n = 0; n < rec; n++) {
+					Set<String> picked = new LinkedHashSet<>();
+					int a = n * per, b = Math.min(a + Math.min(SUGGEST_DAYS, per), eligible.size());
+					for (int k = a; k < b; k++) picked.add(eligible.get(k));
+					sugDays.put(text(e.getValue().get(n).get("seedId")), picked);
+				}
+			}
 			// 1) 날짜·과목마다 슬롯 만들기: 고정 인강은 그대로, 남은 분은 구간의 portionPct대로 나눈다
 			List<List<Slot>> perDay = new ArrayList<>();
 			for (Map<String, Object> row : days) {
@@ -1244,6 +1340,23 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					}
 	 
 					int rest = total - lectureSum;
+					Map<String, Object> sgOne = null;                          // 제안 칸: 인강처럼 먼저 자리를 잡는다 (그날 과목 시간의 절반까지)
+					for (Map<String, Object> cand : recOf.getOrDefault(code, new ArrayList<>())) {
+						if (sugDays.getOrDefault(text(cand.get("seedId")), new HashSet<>()).contains(day.toString())) { sgOne = cand; break; }
+					}
+					if (sgOne != null) {
+						int give = Math.min(SUGGEST_MINUTES, (total / 2) / 5 * 5);
+						give = Math.min(give, rest / 5 * 5);
+						if (give > 0) {
+							Slot sg = new Slot();
+							sg.code = code;
+							sg.seedId = text(sgOne.get("seedId"));
+							sg.suggestTitle = text(sgOne.get("title"));
+							sg.minutes = give;
+							slots.add(sg);
+							rest -= give;
+						}
+					}
 					if (rest <= 0) continue;
 					if (weights.isEmpty()) {
 						Slot g = new Slot();
@@ -1280,7 +1393,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 	 
 			// 3) 빈 조각 정리와 제목 만들기
-			int count = 0;
+			int count = 0, sugCount = 0;
 			for (int i = 0; i < days.size(); i++) {
 				Map<String, List<Slot>> byCode = new LinkedHashMap<>();
 				for (Slot s : perDay.get(i)) byCode.computeIfAbsent(s.code, c -> new ArrayList<>()).add(s);
@@ -1295,10 +1408,11 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					for (Slot d : empty) {                               // 빈 조각의 분은 같은 날 같은 과목의 가장 큰 슬롯에 준다
 						Slot big = null;
 						for (Slot s : g) {
-							if (!s.fixed && (big == null || s.minutes > big.minutes)) big = s;
+							if (!s.fixed && s.seedId == null && (big == null || s.minutes > big.minutes)) big = s;
 						}
-						if (big == null) {
+						if (big == null) {                               // 인강 같은 고정 슬롯에는 준다. 제안 슬롯에는 주지 않는다(제안이 그날 시간을 다 가져가지 않게)
 							for (Slot s : g) {
+								if (s.seedId != null) continue;
 								if (big == null || s.minutes > big.minutes) big = s;
 							}
 						}
@@ -1314,12 +1428,22 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				Map<String, Object> row = days.get(i);
 				row.put("slots", out);
 				row.remove("lectures");                                  // 고정 인강은 이제 slots에 들어 있다
-				count += out.size();
+				for (Map<String, Object> r : out) {
+					if (r.get("seedId") != null) sugCount++; else count++;
+				}
 			}
 	 
 			Map<String, Object> taskCount = new LinkedHashMap<>();
 			taskCount.put("mine", count);
-			taskCount.put("suggest", 0);                                 // draft()가 제안 개수로 채운다
+			taskCount.put("suggest", sugCount);                          // 일정에 들어간 제안 칸(할 일) 수
+			Set<String> placed = new HashSet<>();                         // 일정에 한 번이라도 들어간 제안
+			for (Map<String, Object> d : days) {
+				for (Map<String, Object> r : (List<Map<String, Object>>) d.get("slots")) {
+					if (r.get("seedId") != null) placed.add(text(r.get("seedId")));
+				}
+			}
+			taskCount.put("suggestAdded", placed.size());                // 추천으로 일정에 들어간 제안 수
+			taskCount.put("suggestOffered", allSug.size() - placed.size());   // 제안 칸에만 둔 제안 수
 			result.put("taskCount", taskCount);
 			return result;
 		}
@@ -1371,6 +1495,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 							.name(text(it.get("name")))
 							.scopeText(text(it.get("scopeText")))
 							.lectureDays(it.get("lectureDays") == null ? null : json(it.get("lectureDays")))
+							.toc(it.get("toc") == null ? null : json(it.get("toc")))      // 직접 적거나 사진에서 읽은 목차
 							.sortNo(sort++)
 							.build());
 					itemIdByKey.put(code + "|" + text(it.get("itemKey")), saved.getItemId());
@@ -1403,6 +1528,43 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					.mathSubjectPlan(spByCode.get("MATH"))
 					.build();
 			plan = planRepository.save(plan);
+			// 제안 저장: 일정에 들어간 제안(칸이 있는 것)은 기간과 분을 채우고 ADDED로 둔다. study가 이 제안을 가리키므로 먼저 저장한다
+			Map<String, LocalDate[]> sgRange = new HashMap<>();
+			Map<String, Integer> sgSum = new HashMap<>();
+			for (Map<String, Object> day : (List<Map<String, Object>>) result.get("days")) {
+				if (!(day.get("slots") instanceof List)) continue;
+				LocalDate d = LocalDate.parse(text(day.get("date")));
+				for (Map<String, Object> slot : (List<Map<String, Object>>) day.get("slots")) {
+					String seed = text(slot.get("seedId"));
+					if (seed.isEmpty()) continue;
+					LocalDate[] r = sgRange.computeIfAbsent(seed, k -> new LocalDate[] { d, d });
+					if (d.isBefore(r[0])) r[0] = d;
+					if (d.isAfter(r[1])) r[1] = d;
+					sgSum.merge(seed, intOf(slot.get("minutes")), Integer::sum);
+				}
+			}
+			Map<String, PlanSuggestion> sgBySeed = new HashMap<>();
+			if (result.get("suggestions") instanceof List) {
+				for (Map<String, Object> sg : (List<Map<String, Object>>) result.get("suggestions")) {
+					SubjectPlan sp = spByCode.get(text(sg.get("subject")));
+					if (sp == null) continue;
+					String seed = text(sg.get("seedId"));
+					PlanSuggestion ps = PlanSuggestion.builder()
+							.subjectPlan(sp)
+							.originType("SCOPE")                  // 임시 값. 정해지면 바꾼다
+							.title(text(sg.get("title")))
+							.reason(sg.get("reason") == null ? null : text(sg.get("reason")))
+							.build();
+					LocalDate[] r = sgRange.get(seed);
+					if (r != null) {
+						ps.setStartDate(r[0]);
+						ps.setEndDate(r[1]);
+						ps.setEstMinutes(sgSum.get(seed));
+						ps.setStatus("ADDED");
+					}
+					sgBySeed.put(seed, planSuggestionRepository.save(ps));
+				}
+			}
 	 
 			// 3) 날짜별 할 일 (내 학습 슬롯)
 			List<Study> studies = new ArrayList<>();
@@ -1411,6 +1573,22 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				LocalDate d = LocalDate.parse(text(day.get("date")));
 				for (Map<String, Object> slot : (List<Map<String, Object>>) day.get("slots")) {
 					String code = text(slot.get("subject"));
+					String seed = text(slot.get("seedId"));
+					if (!seed.isEmpty()) {                       // 제안 칸: 제안과 연결해서 저장한다
+						PlanSuggestion ps = sgBySeed.get(seed);
+						if (ps == null) throw new IllegalArgumentException("제안을 찾을 수 없어요: " + seed);
+						studies.add(Study.builder()
+								.studyGroupId(ps.getSuggestId())          // 항목 id와 겹칠 수 있어 source_suggest_id로 구분한다
+								.plan(plan)
+								.subjectPlan(spByCode.get(code))
+								.category("SUGGEST")
+								.title(text(slot.get("title")))
+								.studyDate(d)
+								.estMinutes(intOf(slot.get("minutes")))
+								.sourceSuggest(ps)
+								.build());
+						continue;
+					}
 					Long group = itemIdByKey.get(code + "|" + text(slot.get("itemKey")));
 	 
 					// 교재·범위 없이 시간만 배정된 슬롯("국어 공부"): 과목마다 이름뿐인 항목을 하나 만들어 그 id로 묶는다
@@ -1437,27 +1615,14 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 			studyRepository.saveAll(studies);
 	 
-			// 4) 범위 제안 (일정에 넣지 않고 제안으로만 저장)
-			int suggestN = 0;
-			if (result.get("suggestions") instanceof List) {
-				for (Map<String, Object> sg : (List<Map<String, Object>>) result.get("suggestions")) {
-					SubjectPlan sp = spByCode.get(text(sg.get("subject")));
-					if (sp == null) continue;
-					planSuggestionRepository.save(PlanSuggestion.builder()
-							.subjectPlan(sp)
-							.originType("SCOPE")                  // 임시 값. 정해지면 바꾼다
-							.title(text(sg.get("title")))
-							.reason(sg.get("reason") == null ? null : text(sg.get("reason")))
-							.build());
-					suggestN++;
-				}
-			}
 	 
 			Map<String, Object> out = new HashMap<>();
 			out.put("planId", plan.getPlanId());
 			out.put("studyCount", studies.size());
-			out.put("suggestCount", suggestN);
+			out.put("suggestCount", sgBySeed.size());
 			return out;
 		}
+
+		
 
 }
