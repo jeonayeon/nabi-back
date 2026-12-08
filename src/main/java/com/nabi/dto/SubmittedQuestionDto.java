@@ -29,12 +29,31 @@ public class SubmittedQuestionDto {
 	private String questionText;
 	private String choices;
 	private String studentAnswer;
+	private String studentSolution;
 	private String imageRegion;
 	private BigDecimal recognitionConfidence;
 	private Boolean needsReview;
+	private String reviewReason;
 	private LocalDateTime reviewedAt;
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
+	// 학생 답안 인식 상태
+	private String answerStatus;
+
+	// 학생 답안 인식 실패 원인
+	private String answerFailureType;
+
+	// 학생 풀이 과정 인식 상태
+	private String solutionStatus;
+
+	// 학생 풀이 과정 인식 실패 원인
+	private String solutionFailureType;
+
+	// 인식 재검사 누적 횟수
+	private Integer recognitionRetryCount;
+	
+	// 재검사 진행 중 여부
+	private Boolean recognitionRetryInProgress;
 
 	public SubmittedQuestion toEntity() {
 		return SubmittedQuestion.builder()
@@ -50,9 +69,20 @@ public class SubmittedQuestionDto {
 				.questionText(questionText)
 				.choices(choices)
 				.studentAnswer(studentAnswer)
+				.answerStatus(answerStatus)
+				.answerFailureType(answerFailureType)
+				.solutionStatus(solutionStatus)
+				.solutionFailureType(solutionFailureType)
+				.recognitionRetryCount(
+				    recognitionRetryCount == null
+				        ? 0
+				        : recognitionRetryCount
+				)
+				.recognitionRetryInProgress(recognitionRetryInProgress)
 				.imageRegion(imageRegion)
 				.recognitionConfidence(recognitionConfidence)
 				.needsReview(needsReview)
+				.reviewReason(reviewReason)
 				.reviewedAt(reviewedAt)
 				.createdAt(createdAt)
 				.updatedAt(updatedAt)
