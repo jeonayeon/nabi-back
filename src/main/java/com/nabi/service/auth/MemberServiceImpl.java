@@ -2,6 +2,7 @@ package com.nabi.service.auth;
 
 import java.io.File;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,9 +11,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.SchoolDto;
 import com.nabi.entity.EmailVerification;
+import com.nabi.entity.Member;
 import com.nabi.repository.EmailVerificationRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.repository.SchoolRepository;
 
 
 @Service
@@ -26,6 +30,9 @@ public class MemberServiceImpl implements MemberService {
 	
 	@Autowired
 	private BCryptPasswordEncoder bCryptPasswordEncoder;
+	
+	@Autowired
+	private SchoolRepository schoolRepository;
 	
 	
 	@Value("${pupload}")
@@ -102,9 +109,88 @@ public class MemberServiceImpl implements MemberService {
 		return bCryptPasswordEncoder.matches(emailCode, codeHash);
 	}
 
+	@Override
+	public List<SchoolDto> searchSchool(String schoolKeyword) throws Exception {
+		
+		return schoolRepository.findSchoolDtoByNameContaining(schoolKeyword);
+	}
+
 	
 	
 	
 	
-	// 3. FCM 토큰 관련
+	// 3. 아이디/비밀번호 찾기 - 똑같이 복분
+	@Override
+	public boolean findVerifyEmail(String name, String email) throws Exception {
+		
+		if (memberRepository.findByNameAndEmail(name, email).isEmpty()) {
+			throw new Exception("이름과 이메일이 일치하는 회원이 없습니다.");
+		}
+		
+		// 1. 랜덤 6자리 숫자 생성 (100000 ~ 999999)
+		String code = String.valueOf((int)(Math.random()*900000) + 100000);
+		// 2. 이걸 해시해서 저장용 코드로 만들기
+		String codeHash = bCryptPasswordEncoder.encode(code);
+		
+		
+		System.out.println("인증번호: " + code); // 일단 인증번호가 뭔지 알아야하니까...
+		
+//		try {
+//			sendVerificationEmail(email, code);
+//		} catch (Exception e) {
+//			e.printStackTrace();
+//			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
+//		}
+		
+		
+		EmailVerification emailVerification = new EmailVerification();
+		
+		emailVerification.setEmail(email);
+		emailVerification.setPurpose("find");
+		emailVerification.setCodeHash(codeHash);
+		emailVerification.setExpiresAt(LocalDateTime.now().plusMinutes(5)); // 5분 후 만료
+		
+		emailVerificationRepository.save(emailVerification);
+		
+		return true;
+	}
+
+	@Override
+	public boolean findCheckEmailCode(String email, String emailCode) throws Exception {
+		
+		// DB에 있는 해시코드
+		EmailVerification emailVerification = emailVerificationRepository.findTopByEmailOrderByCreatedAtDesc(email).orElseThrow(()->new Exception("해당 이메일이 존재하지 않습니다."));
+		String codeHash = emailVerification.getCodeHash();
+		
+		// 비교
+		return bCryptPasswordEncoder.matches(emailCode, codeHash);
+	}
+
+	@Override
+	public MemberDto findId(String name, String email) throws Exception {
+		
+		Member member = memberRepository.findByNameAndEmail(name, email).orElseThrow(()-> new Exception("이름과 이메일이 일치하는 회원이 없습니다."));
+		return member.toDto();
+	}
+	
+	@Override
+	public MemberDto findPassword(String name, String email) throws Exception {
+		
+		Member member = memberRepository.findByNameAndEmail(name, email).orElseThrow(()-> new Exception("이름과 이메일이 일치하는 회원이 없습니다."));
+		return member.toDto();
+	}
+
+	@Override
+	public void changePassword(String loginId, String password) throws Exception {
+		
+		Member member = memberRepository.findByLoginId(loginId).orElseThrow(()-> new Exception("해당 아이디의 회원이 존재하지 않습니다."));
+		member.setPasswordHash(bCryptPasswordEncoder.encode(password));
+		memberRepository.save(member);
+	}
+
+
+	
+	
+	
+	// 4. FCM 토큰 관련
 }

@@ -42,9 +42,6 @@ public class SchoolScore {
 	@JoinColumn(name = "member_id", nullable = false)
 	private Member member;
 
-	@Column(name = "school_level", length = 10, nullable = false)
-	private String schoolLevel;
-
 	@Column(name = "school_grade", nullable = false, columnDefinition = "TINYINT")
 	private Integer schoolGrade;
 
@@ -66,7 +63,6 @@ public class SchoolScore {
 		return SchoolScoreDto.builder()
 				.scoreId(scoreId)
 				.memberId(member == null ? null : member.getMemberId())
-				.schoolLevel(schoolLevel)
 				.schoolGrade(schoolGrade)
 				.semester(semester)
 				.avgGrade(avgGrade)

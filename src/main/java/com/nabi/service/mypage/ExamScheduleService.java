@@ -14,7 +14,7 @@ public interface ExamScheduleService {
 	Long regExamScheduleSubject(ExamScheduleSubjectDto examScheduleSubjectDto) throws Exception;
 	// 시험 일정 수정
 	void modifyExamSchedule(Long scheduleId, Long memberId, ExamScheduleDto examScheduleDto) throws Exception;
-	void modiftExamScheduleSubject(Long examSubjectId, Long memberId, ExamScheduleSubjectDto examScheduleSubjectDto) throws Exception;
+	void modifyExamScheduleSubject(Long examSubjectId, Long memberId, ExamScheduleSubjectDto examScheduleSubjectDto) throws Exception;
 	// 시험 일정 삭제
 	void deleteExamSchedule(Long scheduleId, Long memberId) throws Exception;
 	void deleteExamScheduleSubject(Long examSubjectId, Long memberId) throws Exception;

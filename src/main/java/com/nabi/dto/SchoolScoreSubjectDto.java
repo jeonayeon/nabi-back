@@ -3,6 +3,7 @@ package com.nabi.dto;
 import java.math.BigDecimal;
 
 import com.nabi.entity.Member;
+import com.nabi.entity.SchoolScore;
 import com.nabi.entity.SchoolScoreSubject;
 import com.nabi.entity.Subject;
 
@@ -18,6 +19,7 @@ import lombok.NoArgsConstructor;
 public class SchoolScoreSubjectDto {
 	private Long subjectScoreId;
 	private Long memberId;
+	private Long scoreId;
 	private String subjectCode;
 	private Integer schoolGrade;
 	private Integer semester;
@@ -34,6 +36,7 @@ public class SchoolScoreSubjectDto {
 		return SchoolScoreSubject.builder()
 				.subjectScoreId(subjectScoreId)
 				.member(memberId == null ? null : Member.builder().memberId(memberId).build())
+				.schoolScore(scoreId == null ? null : SchoolScore.builder().scoreId(scoreId).build())
 				.subjectCode(subjectCode == null ? null : Subject.builder().subjectCode(subjectCode).build())
 				.schoolGrade(schoolGrade)
 				.semester(semester)
