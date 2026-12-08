@@ -75,4 +75,34 @@ public class PlanController {
 	        return ResponseEntity.badRequest().body(null);
 	    }
 	}
+	
+	@PostMapping("/naesinPlaner/plan")
+	public ResponseEntity<Map<String, Object>> plan(@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planMakeService.plan(body));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}	
+	
+	@PostMapping("/naesinPlaner/draft")
+	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planMakeService.draft(body));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/naesinPlaner/confirm")
+	public ResponseEntity<Map<String, Object>> confirm(@RequestBody Map<String, Object> req, @AuthenticationPrincipal PrincipalDetails principalDetails) {
+		try {
+			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId()));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 }
