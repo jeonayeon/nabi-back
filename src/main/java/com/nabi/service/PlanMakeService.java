@@ -19,4 +19,5 @@ public interface PlanMakeService {
 	Map<String, Object> draft(Map<String, Object> body) throws Exception;
 	Map<String, Object> allocateSlots(Map<String, Object> body) throws Exception;
 	Map<String, Object> confirm(Map<String, Object> req, Long memberId) throws Exception;
+	
 }
