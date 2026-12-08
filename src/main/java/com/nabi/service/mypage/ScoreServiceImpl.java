@@ -92,6 +92,8 @@ public class ScoreServiceImpl implements ScoreService {
 		String examName = areas.get(0).getExamName();
 		LocalDate examDate = areas.get(0).getExamDate();
 		String org = areas.get(0).getOrg();
+		Integer schoolGrade = areas.get(0).getSchoolGrade();
+		String examKind = areas.get(0).getExamKind();
 		
 		// 2. 같은 시험 중복 막기
 		if(mockScoreRepository.existsByMember_MemberIdAndExamNameAndExamDate(memberId, examName, examDate)) {
@@ -117,6 +119,8 @@ public class ScoreServiceImpl implements ScoreService {
 				.examDate(examDate)
 				.examOrg(org)
 				.avgGrade(avgGrade)
+				.schoolGrade(schoolGrade)
+				.examKind((examKind) == null ? "MOCK" : examKind) // 안 보내면 모의고사
 				.build();
 		MockScore mock = mockDto.toEntity();
 		mockScoreRepository.save(mock);

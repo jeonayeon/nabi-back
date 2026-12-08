@@ -19,6 +19,8 @@ import lombok.NoArgsConstructor;
 public class MockScoreDto {
 	private Long mockId;
 	private Long memberId;
+	private Integer schoolGrade;
+	private String examKind;
 	private String examName;
 	private LocalDate examDate;
 	private String examOrg;
@@ -30,6 +32,8 @@ public class MockScoreDto {
 		return MockScore.builder()
 				.mockId(mockId)
 				.member(memberId == null ? null : Member.builder().memberId(memberId).build())
+				.schoolGrade(schoolGrade)
+				.examKind(examKind)
 				.examName(examName)
 				.examDate(examDate)
 				.examOrg(examOrg)
