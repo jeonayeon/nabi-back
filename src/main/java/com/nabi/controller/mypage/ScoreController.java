@@ -238,7 +238,7 @@ public class ScoreController {
 	}
 	
 	// 내신 성적 삭제
-	@PostMapping("/mypage/score/naesin/area/delete/{subjectScoreId}")
+	@PostMapping("/mypage/score/naesin/subject/delete/{subjectScoreId}")
 	public ResponseEntity<Boolean> naesinSubjectDelete(
 			@AuthenticationPrincipal PrincipalDetails principal,
 			@PathVariable Long subjectScoreId) {		
