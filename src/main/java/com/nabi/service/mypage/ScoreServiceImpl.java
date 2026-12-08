@@ -3,7 +3,9 @@ package com.nabi.service.mypage;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import javax.transaction.Transactional;
 
@@ -135,6 +137,31 @@ public class ScoreServiceImpl implements ScoreService {
 			mockScoreAreaRepository.save(a.toEntity());
 		}
 		return mock.getMockId();
+	}
+
+	// 내신 시험 목록 - 학년·학기 순, 최신순 → 부모만 꺼내고 과목 점수X, toDto 한번으로 끝
+	@Override
+	public List<SchoolScoreDto> getNaesinList(Long memberId) throws Exception {
+		return schoolScoreRepository.findByMember_MemberIdOrderBySchoolGradeDescSemesterDesc(memberId)
+				.stream()
+				.map(s -> s.toDto())
+				.collect(Collectors.toList());
+	}
+
+	// 정시 시험 목록 - 최신순
+	@Override
+	public List<MockScoreDto> getMockList(Long memberId) throws Exception {
+		return mockScoreRepository.findByMember_MemberIdOrderByExamDateDesc(memberId)
+				.stream()
+				.map(m -> m.toDto())
+				.collect(Collectors.toList());
+	}
+
+	// 내신 전체 평균 - 성적 없으면 null
+	@Override
+	public Double naesinTotalAvg(Long memberId) throws Exception {
+		// TODO Auto-generated method stub
+		return null;
 	}
 
 }

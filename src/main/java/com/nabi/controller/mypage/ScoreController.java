@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,6 +23,8 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.HttpHeaders;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.dto.MockScoreAreaDto;
+import com.nabi.dto.MockScoreDto;
+import com.nabi.dto.SchoolScoreDto;
 import com.nabi.dto.SchoolScoreSubjectDto;
 import com.nabi.service.mypage.ScoreService;
 
@@ -103,5 +106,32 @@ public class ScoreController {
 			return ResponseEntity.badRequest().build();
 		}
 	}
+	
+	// 내신+정시 성적 목록 가져오기
+	@GetMapping("/mypage/score/naesin/list")
+	public ResponseEntity<List<SchoolScoreDto>> getNaesinList(
+			@AuthenticationPrincipal PrincipalDetails principal) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(scoreService.getNaesinList(memberId)); // 찾은 사람의 성적을 돌려줌
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+	
+	@GetMapping("/mypage/score/mock/list")
+	public ResponseEntity<List<MockScoreDto>> getMockList(
+			@AuthenticationPrincipal PrincipalDetails principal) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(scoreService.getMockList(memberId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		} 
+	}
+	
+	
 	
 }

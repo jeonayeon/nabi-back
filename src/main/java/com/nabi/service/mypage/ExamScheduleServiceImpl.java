@@ -116,6 +116,8 @@ public class ExamScheduleServiceImpl implements ExamScheduleService {
 	}
 
 	// 내 시험+과목 일정 가져오기
+	// 시험 하나마다 과목 일정까지 꺼내서 subjects에 한번에 같이 담음 → toDto 대신 builder로 조립, 목록 전용 dto를 따로 씀
+	// 화면에서 바로 과목 날짜를 보여주기 위함
 	@Override
 	public List<ExamScheduleListDto> examScheduleList(Long memberId) throws Exception {
 		// 1) 내 시험 전부
