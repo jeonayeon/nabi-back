@@ -39,6 +39,9 @@ import com.nabi.util.FileValidationUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.nabi.event.RecognitionRequestedEvent;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -53,6 +56,8 @@ public class ProblemUploadServiceImpl
     private final SubmissionFileRepository submissionFileRepository;
     private final RecognitionJobRepository recognitionJobRepository;
     private final SubmittedQuestionRepository submittedQuestionRepository;
+    
+    private final ApplicationEventPublisher eventPublisher;
 
     private final FileStorageUtil fileStorageUtil;
     private final FileValidationUtil fileValidationUtil;
@@ -238,6 +243,20 @@ public class ProblemUploadServiceImpl
                 .build();
 
         recognitionJob = recognitionJobRepository.save(recognitionJob);
+
+        // ========================================
+        // AI 인식 작업 이벤트 발행
+        // ========================================
+
+        // 개발 단계 임시 허용 문항 수
+        int maxQuestions = 30;
+
+        eventPublisher.publishEvent(
+            new RecognitionRequestedEvent(
+            		recognitionJob.getJobId(),
+                maxQuestions
+            )
+        );
 
 
         // ========================================

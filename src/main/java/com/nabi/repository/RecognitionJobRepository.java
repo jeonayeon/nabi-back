@@ -6,6 +6,10 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.nabi.entity.RecognitionJob;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
 
 public interface RecognitionJobRepository extends JpaRepository<RecognitionJob, Long> {
 
@@ -23,5 +27,19 @@ public interface RecognitionJobRepository extends JpaRepository<RecognitionJob, 
 
     // 특정 제출에 진행 중인 인식 작업이 존재하는지 확인
     boolean existsBySubmissionIdAndStatusIn(Long submissionId, List<String> statuses);
+    
+    // 대기 중인 인식 작업을 실행 상태로 변경
+    @Modifying(clearAutomatically = true)
+    @Query(
+        "UPDATE RecognitionJob r " +
+        "SET r.status = 'PROCESSING', " +
+        "r.errorMessage = null, " +
+        "r.finishedAt = null " +
+        "WHERE r.jobId = :jobId " +
+        "AND r.status = 'PENDING'"
+    )
+    int startRecognition(
+        @Param("jobId") Long jobId
+    );
 
 }

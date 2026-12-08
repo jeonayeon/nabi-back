@@ -75,16 +75,50 @@ public class SubmittedQuestion {
 
 	@Column(name = "student_answer", columnDefinition = "LONGTEXT")
 	private String studentAnswer;
+	
+	// 학생 답안 인식 상태
+	@Column(name = "answer_status", length = 20)
+	private String answerStatus;
+
+	// 학생 답안 인식 실패 원인
+	@Column(name = "answer_failure_type", length = 30)
+	private String answerFailureType;
 
 	// 학생 풀이 과정 (신규 추가)
 	@Column(name = "student_solution", columnDefinition = "LONGTEXT")
 	private String studentSolution;
+	
+	// 학생 풀이 과정 인식 상태
+	@Column(name = "solution_status", length = 20)
+	private String solutionStatus;
+
+	// 학생 풀이 과정 인식 실패 원인
+	@Column(name = "solution_failure_type", length = 30)
+	private String solutionFailureType;
 
 	@Column(name = "image_region", columnDefinition = "JSON")
 	private String imageRegion;
 
 	@Column(name = "recognition_confidence", precision = 5, scale = 4)
 	private BigDecimal recognitionConfidence;
+	
+	// 문항별 인식 재검사 누적 횟수
+	@Builder.Default
+	@Column(name = "recognition_retry_count", nullable = false)
+	private Integer recognitionRetryCount = 0;
+	
+	// 재검사 진행 중 여부
+	@Builder.Default
+	@Column(
+	    name = "recognition_retry_in_progress",
+	    nullable = false
+	)
+	private Boolean recognitionRetryInProgress = false;
+
+
+	// 마지막 재검사 시작 시간
+	@Column(name = "recognition_retry_started_at")
+	private LocalDateTime recognitionRetryStartedAt;
 
 	@ColumnDefault("false")
 	@Column(name = "needs_review", nullable = false, columnDefinition = "BOOLEAN")
@@ -104,11 +138,27 @@ public class SubmittedQuestion {
 	@UpdateTimestamp
 	@Column(name = "updated_at", nullable = false)
 	private LocalDateTime updatedAt;
+	
+	@Builder.Default
+	@Column(
+	    name = "recognition_manual_edited",
+	    nullable = false
+	)
+	private Boolean recognitionManualEdited = false;
 
 	// DB 기본값(DEFAULT)과 같은 값을 저장 직전에 채움. 비워 둔 채 저장해도 NOT NULL 오류가 나지 않음
 	@PrePersist
 	public void prePersist() {
 		if (needsReview == null) needsReview = false;
+		if (recognitionRetryCount == null) {
+		    recognitionRetryCount = 0;
+		}
+		if (recognitionRetryInProgress == null) {
+		    recognitionRetryInProgress = false;
+		}
+		if (recognitionManualEdited == null) {
+		    recognitionManualEdited = false;
+		}
 	}
 
 	public SubmittedQuestionDto toDto() {
@@ -125,6 +175,11 @@ public class SubmittedQuestion {
 				.questionText(questionText)
 				.choices(choices)
 				.studentAnswer(studentAnswer)
+				.answerStatus(answerStatus)
+				.answerFailureType(answerFailureType)
+				.solutionStatus(solutionStatus)
+				.solutionFailureType(solutionFailureType)
+				.recognitionRetryCount(recognitionRetryCount)
 				.studentSolution(studentSolution)
 				.imageRegion(imageRegion)
 				.recognitionConfidence(recognitionConfidence)
