@@ -41,7 +41,7 @@ public class Member {
 	@Column(name = "member_id", nullable = false)
 	private Long memberId;
 
-	@Column(name = "email", length = 254, nullable = false)
+	@Column(name = "email", length = 254, nullable = true)
 	private String email;
 
 	@Column(name = "login_id", length = 100)

@@ -18,7 +18,6 @@ import lombok.NoArgsConstructor;
 public class SchoolScoreDto {
 	private Long scoreId;
 	private Long memberId;
-	private String schoolLevel;
 	private Integer schoolGrade;
 	private Integer semester;
 	private BigDecimal avgGrade;
@@ -29,7 +28,6 @@ public class SchoolScoreDto {
 		return SchoolScore.builder()
 				.scoreId(scoreId)
 				.member(memberId == null ? null : Member.builder().memberId(memberId).build())
-				.schoolLevel(schoolLevel)
 				.schoolGrade(schoolGrade)
 				.semester(semester)
 				.avgGrade(avgGrade)

@@ -2,7 +2,9 @@ package com.nabi.entity;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
+import javax.persistence.CascadeType;
 import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.FetchType;
@@ -11,6 +13,7 @@ import javax.persistence.GenerationType;
 import javax.persistence.Id;
 import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
+import javax.persistence.OneToMany;
 import javax.persistence.Table;
 
 import org.hibernate.annotations.CreationTimestamp;
@@ -64,6 +67,9 @@ public class ExamSchedule {
 	@Column(name = "created_at", nullable = false)
 	private LocalDateTime createdAt;
 
+	@OneToMany(mappedBy = "schedule", cascade = CascadeType.REMOVE)
+	private List<ExamScheduleSubject> subjects;
+	
 	public ExamScheduleDto toDto() {
 		return ExamScheduleDto.builder()
 				.scheduleId(scheduleId)

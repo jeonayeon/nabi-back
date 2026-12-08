@@ -39,6 +39,10 @@ public class SchoolScoreSubject {
 	private Member member;
 
 	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "score_id")
+	private SchoolScore schoolScore;
+	
+	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "subject_code")
 	private Subject subjectCode;
 
@@ -76,6 +80,7 @@ public class SchoolScoreSubject {
 		return SchoolScoreSubjectDto.builder()
 				.subjectScoreId(subjectScoreId)
 				.memberId(member == null ? null : member.getMemberId())
+				.scoreId(schoolScore == null ? null : schoolScore.getScoreId())
 				.subjectCode(subjectCode == null ? null : subjectCode.getSubjectCode())
 				.schoolGrade(schoolGrade)
 				.semester(semester)
