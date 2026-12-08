@@ -122,7 +122,7 @@ public class PlanServiceImpl implements PlanService {
 			map.put("startDate", p.getStartDate());
 			map.put("endDate", p.getEndDate());
 			list.add(map);
-		}
+		} 
 		return list;
 	}
 
