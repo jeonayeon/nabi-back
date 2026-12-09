@@ -48,6 +48,8 @@ public class PlanDto {
 	private Long engSubjectPlanId;
 	private LocalDateTime completedAt;
 	private String excludedDates;
+	
+
 
 	public Plan toEntity() {
 		return Plan.builder()
