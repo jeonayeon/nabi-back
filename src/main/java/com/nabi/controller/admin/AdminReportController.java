@@ -1,0 +1,54 @@
+package com.nabi.controller.admin;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.nabi.dto.ReportDto;
+import com.nabi.service.admin.AdminReportService;
+
+@RestController
+public class AdminReportController {
+	
+	@Autowired
+	private AdminReportService adminReportService;
+	
+	// 1. 전체 목록 조회
+	@PostMapping("/admin/reportList")
+	public ResponseEntity<Map<String, Object>> reportList() {
+		
+		Map<String, Object> result = new HashMap<>();
+		
+		try {
+			List<ReportDto> reportList = adminReportService.reportList();
+			
+			result.put("reportList", reportList);
+			
+			return ResponseEntity.ok(result);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+		
+	}
+	
+	
+	// 2. 세부 조회
+	@PostMapping("/admin/reportDetail")
+	public ResponseEntity<ReportDto> reportDetail(@RequestParam(name="reportId") Long reportId) {
+		
+		try {
+			return ResponseEntity.ok(adminReportService.reportDetail(reportId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+}

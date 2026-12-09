@@ -95,6 +95,7 @@ public class Inquiry {
 				.answeredAt(answeredAt)
 				.createdAt(createdAt)
 				.filePath(filePath)
+				.memberName(member == null ? null : member.getName())
 				.build();
 	}
 }
