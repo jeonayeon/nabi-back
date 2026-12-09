@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -42,18 +43,26 @@ public class GoalServiceImpl implements GoalService {
 		return s == null ? "" : s.replace(" ", "");
 	}
 	
+	// 정렬 기준 - 검색어로 시작하는 이름 먼저, 가나다순
+	private Comparator<String> order(String k) {
+		// false(시작함)가 앞
+		return Comparator.comparing((String name) -> !norm(name).startsWith(k))
+				.thenComparing(name -> name);
+	}
+	
 	
 	// 학교 검색
 	@Override
-	public List<String> searchUniv(String keyword) throws Exception {
+	public List<String> searchUniv(String keyword, String major) throws Exception {
 		// 1. 검색어 정리 → 사용자가 입력한 검색어의 공백 등을 정리하는 함수
 		String k = norm(keyword);
-		
+		boolean hasMajor = major != null && !major.trim().isEmpty();
 		// 2. 검색어 비어있으면 검색 안함 - 모든 학교 나올 수 있어서
-		if(k.isEmpty()) return new ArrayList<>();
+		if(k.isEmpty() && !hasMajor) return new ArrayList<>();
 		
 		// 3. 학교 목록에서 검색어와 일치하는 학교 찾기
 		return list.stream()
+					.filter(u -> !hasMajor || u[2].equals(major.trim()))
 					// 4. 각 데이터에서 학교명만 가져오기
 					.map(u -> u[1])
 					// 5. 학교명에 검색어가 포함되어 있는지 확인하고 그것만 남김
@@ -61,12 +70,12 @@ public class GoalServiceImpl implements GoalService {
 					// 6. 중복 학교 제거
 					.distinct()
 					// 7. 학교명 가나다 정렬
-					.sorted()
-					.limit(20)
+					.sorted(order(k))
+					.limit(hasMajor ? 200 : 30)
 					.collect(Collectors.toList());
 	}
 	
-	// 학과 검색
+	// 학과 검색 
 	@Override
 	public List<String> searchMajor(String keyword, String univ) throws Exception {
 		// 1. 검색어 정리
@@ -85,14 +94,16 @@ public class GoalServiceImpl implements GoalService {
 		return list.stream()
 				// 5. 학교를 선택했다면 해당 학교의 학과만 남김
 	            // 학교를 선택하지 않았다면 모든 학교의 학과를 대상으로 검색
+				// ① 학교 골랐으면 그 학교만 남김
 				.filter(u -> !hasUniv || u[1].equals(univ.trim()))
 				// 6. 각 데이터에서 학과명만 가져오기
 				.map(u -> u[2])
 				// 7. 학과명에 검색어가 포함되어 있는지 확인
 	            // 검색어가 비어 있다면 모든 학과가 통과
+				// ② 남은 것 중 검색어 들어간 것만
 				.filter(name -> norm(name).contains(k))
 				.distinct()
-				.sorted()
+				.sorted(order(k))
 				.limit(hasUniv ? 200 : 30) // 학교 골랐으면 그 학교 학과 전부, 아니면 30개까지
 				.collect(Collectors.toList());
 	}
