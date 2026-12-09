@@ -10,12 +10,22 @@ import java.util.stream.Collectors;
 
 import javax.annotation.PostConstruct;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.nabi.dto.GoalDto;
+import com.nabi.entity.Goal;
+import com.nabi.repository.GoalRepository;
 
 @Service
+@Transactional
 public class GoalServiceImpl implements GoalService {
 
+	@Autowired
+	private GoalRepository goalRepository;
+	
 	// 서버 켜질 때 파일 읽어서 여기 담아둠 (DB 대신 메모리에)
 	// 한 줄 = [구분, 학교, 학과, 계열, 지역]
 	private List<String[]> list = new ArrayList<>();
@@ -106,6 +116,40 @@ public class GoalServiceImpl implements GoalService {
 				.sorted(order(k))
 				.limit(hasUniv ? 200 : 30) // 학교 골랐으면 그 학교 학과 전부, 아니면 30개까지
 				.collect(Collectors.toList());
+	}
+
+	// 목표 불러오기
+	@Override
+	public GoalDto getGoal(Long memberId) throws Exception {
+		return goalRepository.findById(memberId)
+				.map(g -> g.toDto())
+				.orElse(null); // 아직 저장한 적 없으면 null
+	}
+
+	@Override
+	public void saveGoal(Long memberId, GoalDto goalDto) throws Exception {
+		// 빈 값이면 빈 배열로 저장 (JSON칸이라 null 대신 [])
+		String tracks = goalDto.getTracks() == null ? "[]" : goalDto.getTracks();
+		String fields = goalDto.getFields() == null ? "[]" : goalDto.getFields();
+		String univ = goalDto.getUniv() == null ? "[]" : goalDto.getUniv();
+		
+		// ① DB에서 꺼냄
+		Goal goal = goalRepository.findById(memberId).orElse(null);
+		if(goal == null) {
+			// 처음 저장 → 새로 만들기
+			goalDto.setMemberId(memberId);
+			goalDto.setFields(fields);
+			goalDto.setTracks(tracks);
+			goalDto.setUniv(univ);
+			goalRepository.save(goalDto.toEntity());
+		} else {
+			// 이미 있음 → 값만 바꾸면 끝나면서 자동 저장
+			// ② 값만 바꿈
+			// save 안 부름 → 메서드 끝 → 트랙잭션 끝 → JPA가 UPDATE 자동 실행
+			goal.setTracks(tracks);
+			goal.setFields(fields);
+			goal.setUniv(univ);
+		}
 	}
 
 }

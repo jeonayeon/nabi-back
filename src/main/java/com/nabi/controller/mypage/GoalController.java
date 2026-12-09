@@ -4,10 +4,15 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nabi.auth.PrincipalDetails;
+import com.nabi.dto.GoalDto;
 import com.nabi.service.mypage.GoalService;
 
 @RestController
@@ -42,7 +47,32 @@ public class GoalController {
 		}
 	}
 	
+	// 목표 불러오기
+	@GetMapping("/mypage/goal")
+	public ResponseEntity<GoalDto> getGoal(
+			@AuthenticationPrincipal PrincipalDetails principal) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(goalService.getGoal(memberId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
 	
-	
+	// 목표 저장 - 칩 + 목표 학교 목록 통째로
+	@PostMapping("/mypage/goal/save")
+	public ResponseEntity<Boolean> saveGoal(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestBody GoalDto goalDto) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			goalService.saveGoal(memberId, goalDto);
+			return ResponseEntity.ok(true);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(false);
+		}
+	}
 	
 }
