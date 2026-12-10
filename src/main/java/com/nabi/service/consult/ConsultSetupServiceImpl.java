@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.dto.ConsultDto;
@@ -26,6 +27,7 @@ import com.nabi.service.mypage.RecordService;
 import com.nabi.service.mypage.ScoreService;
 
 @Service
+@Transactional
 public class ConsultSetupServiceImpl implements ConsultSetupService {
 	
 	@Autowired
@@ -98,8 +100,18 @@ public class ConsultSetupServiceImpl implements ConsultSetupService {
 		String question = body.get("question") == null ? ""
 						: body.get("question").toString().trim();
 		
+		// 빈 값 막기 - 수시는 전형, 정시는 모의고사, 없이 상담은 계열 필수
+		boolean useGoal = Boolean.TRUE.equals(body.get("useGoal"));
+		List<?> fields = (List<?>) body.getOrDefault("fields", new ArrayList<>());
+		if("SUSI".equals(type) && tracks.isEmpty()) throw new Exception("전형을 하나 이상 골라 주세요");
+		if("JEONGSI".equals(type) && mockIds.isEmpty()) throw new Exception("모의고사를 하나 이상 골라 주세요");
+		if(!useGoal && fields.isEmpty()) throw new Exception("없이 상담은 희망 계열을 하나 이상 골라 주세요");
+		List<?> univ = (List<?>) body.getOrDefault("univ", new ArrayList<>());
+		if(useGoal && univ.isEmpty()) throw new Exception("목표 학교 · 학과를 하나 이상 체크하거나 [없이 상담]을 골라 주세요");		
+		
+		
 		// 2. consult - 제목 수시+날짜, 정시+날짜
-		String title = LocalDate.now().format(DateTimeFormatter.ofPattern("YY.MM.dd"))
+		String title = LocalDate.now().format(DateTimeFormatter.ofPattern("yy.MM.dd"))
 				+ ("SUSI".equals(type) ? " 수시" : " 정시") + " 상담";
 		
 		Consult consult = ConsultDto.builder()
