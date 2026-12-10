@@ -144,6 +144,27 @@ public class PlanQueryRepository {
 				.execute();
 	}
 	
+	/** 할 일 메모 저장: 조건은 체크와 같다(로그인한 사람의 진행 중 플랜, 이 종류, 활성 할 일). 바뀐 줄 수를 돌려준다 */
+	public long setStudyMemo(Long memberId, Long studyId, String memo, String planType) {
+		QStudy study = QStudy.study;
+		QPlan plan = QPlan.plan;
+		JPAUpdateClause update = jpaQueryFactory.update(study);
+		if (memo == null) {
+			update.setNull(study.memo);      // 비우면 null로
+		} else {
+			update.set(study.memo, memo);
+		}
+		return update
+				.where(study.studyId.eq(studyId),
+						study.isActive.isTrue(),
+						study.plan.planId.in(JPAExpressions.select(plan.planId)
+								.from(plan)
+								.where(plan.member.memberId.eq(memberId),
+										plan.status.eq("ACTIVE"),
+										plan.planType.eq(planType))))
+				.execute();
+	}
+
 	public Map<String, Object> getTodoDetail(Long memberId, Long studyId, String type) {
 		QStudy study = QStudy.study;
 		QPlan plan = QPlan.plan;

@@ -19,6 +19,7 @@ import com.nabi.entity.ExamSchedule;
 import com.nabi.entity.ExamScheduleSubject;
 import com.nabi.entity.Plan;
 import com.nabi.entity.Study;
+import com.nabi.entity.SubjectPlan;
 import com.nabi.repository.ExamScheduleRepository;
 import com.nabi.repository.ExamScheduleSubjectRepository;
 import com.nabi.repository.PlanQueryRepository;
@@ -85,6 +86,12 @@ public class PlanServiceImpl implements PlanService {
 		if (activePlan.getKorSubjectPlanId() != null) subjectOf.put(activePlan.getKorSubjectPlanId(), "KOR");
 		if (activePlan.getEngSubjectPlanId() != null) subjectOf.put(activePlan.getEngSubjectPlanId(), "ENG");
 		if (activePlan.getMathSubjectPlanId() != null) subjectOf.put(activePlan.getMathSubjectPlanId(), "MATH");
+		// 이 플랜의 과목 (할 일 추가 팝업의 과목 칩): 국영수 순
+		List<String> subjects = new ArrayList<>();
+		if (activePlan.getKorSubjectPlanId() != null) subjects.add("KOR");
+		if (activePlan.getEngSubjectPlanId() != null) subjects.add("ENG");
+		if (activePlan.getMathSubjectPlanId() != null) subjects.add("MATH");
+		result.put("subjects", subjects);
 
 		// 이번주 할 일: 월~일, 플랜 id로 조회
 		LocalDate monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -230,6 +237,97 @@ public class PlanServiceImpl implements PlanService {
 		}
 		result.put("dayStudyList", dayStudyList);
 		return result;
+	}
+
+	/** 메모 최대 글자 수 (화면 입력칸도 같은 값) */
+	private static final int MEMO_MAX = 1000;
+
+	@Transactional
+	@Override
+	public String saveMemo(Long memberId, Long studyId, String memo, String type) throws Exception {
+		if (!"NAESIN".equals(type) && !"JEONGSI".equals(type)) {
+			throw new IllegalArgumentException("플랜 종류가 올바르지 않습니다: " + type);
+		}
+		String value = memo == null ? null : memo.trim();
+		if (value != null && value.isEmpty()) value = null;   // 다 지우고 저장하면 메모 없음
+		if (value != null && value.length() > MEMO_MAX) {
+			throw new IllegalArgumentException("메모는 " + MEMO_MAX + "자까지 쓸 수 있습니다");
+		}
+		long changed = planQueryRepository.setStudyMemo(memberId, studyId, value, type);
+		if (changed == 0) {
+			// 없는 할 일, 다른 사람의 할 일, 끝난 플랜, 다른 종류 플랜, 지워진 할 일
+			throw new IllegalArgumentException("메모를 저장할 수 있는 할 일이 아닙니다: " + studyId);
+		}
+		return value;
+	}
+
+	/** 직접 추가한 할 일의 종류(화면 칩) → category 값은 "USER_" + 종류. 내신은 ETC(기타), 정시는 REVIEW(복습)를 쓴다 */
+	private static final java.util.Set<String> USER_KINDS = java.util.Set.of("TEXTBOOK", "WORKBOOK", "LECTURE", "PRINT", "ETC", "REVIEW");
+	private static final int TITLE_MAX = 100;
+	private static final int ADD_MIN_MINUTES = 5;
+	private static final int ADD_MAX_MINUTES = 600;
+
+	@Transactional
+	@Override
+	public Map<String, Object> addStudy(Long memberId, Map<String, Object> body, String type) throws Exception {
+		if (!"NAESIN".equals(type) && !"JEONGSI".equals(type)) {
+			throw new IllegalArgumentException("플랜 종류가 올바르지 않습니다: " + type);
+		}
+		Plan plan = planRepository.selectActivePlan(memberId, type)
+				.orElseThrow(() -> new IllegalArgumentException("진행 중인 플랜이 없습니다"));
+
+		// 과목: 이 플랜에 있는 과목만
+		String subject = body.get("subject") == null ? "" : String.valueOf(body.get("subject"));
+		SubjectPlan subjectPlan = "KOR".equals(subject) ? plan.getKorSubjectPlan()
+				: "ENG".equals(subject) ? plan.getEngSubjectPlan()
+				: "MATH".equals(subject) ? plan.getMathSubjectPlan()
+				: null;
+		if (subjectPlan == null) throw new IllegalArgumentException("이 플랜에 없는 과목입니다: " + subject);
+
+		String kind = body.get("kind") == null ? "" : String.valueOf(body.get("kind"));
+		if (!USER_KINDS.contains(kind)) throw new IllegalArgumentException("종류가 올바르지 않습니다: " + kind);
+
+		String title = body.get("title") == null ? "" : String.valueOf(body.get("title")).trim();
+		if (title.isEmpty()) throw new IllegalArgumentException("할 일을 적어 주세요");
+		if (title.length() > TITLE_MAX) throw new IllegalArgumentException("할 일은 " + TITLE_MAX + "자까지 쓸 수 있습니다");
+
+		// 날짜: 오늘(또는 플랜 시작일 중 늦은 날)부터 플랜 마지막 날까지
+		LocalDate studyDate = LocalDate.parse(String.valueOf(body.get("studyDate")));
+		LocalDate from = plan.getStartDate().isAfter(LocalDate.now()) ? plan.getStartDate() : LocalDate.now();
+		if (studyDate.isBefore(from) || studyDate.isAfter(plan.getEndDate())) {
+			throw new IllegalArgumentException("플랜 기간 안의 오늘 이후 날짜만 고를 수 있습니다: " + studyDate);
+		}
+
+		int minutes = Integer.parseInt(String.valueOf(body.get("estMinutes")));
+		if (minutes < ADD_MIN_MINUTES || minutes > ADD_MAX_MINUTES) {
+			throw new IllegalArgumentException("예상 시간은 " + ADD_MIN_MINUTES + "분부터 " + ADD_MAX_MINUTES + "분까지입니다");
+		}
+
+		String memo = body.get("memo") == null ? null : String.valueOf(body.get("memo")).trim();
+		if (memo != null && memo.isEmpty()) memo = null;
+		if (memo != null && memo.length() > MEMO_MAX) throw new IllegalArgumentException("메모는 " + MEMO_MAX + "자까지 쓸 수 있습니다");
+
+		Study saved = studyRepository.save(Study.builder()
+				.studyGroupId(0L)                  // 저장 뒤 자기 id로 바꾼다 (직접 넣은 할 일은 혼자 한 묶음)
+				.plan(plan)
+				.subjectPlan(subjectPlan)
+				.category("USER_" + kind)
+				.title(title)
+				.studyDate(studyDate)
+				.estMinutes(minutes)
+				.memo(memo)
+				.build());
+		saved.setStudyGroupId(saved.getStudyId());   // 같은 트랜잭션이라 변경 감지로 저장됨
+
+		Map<String, Object> one = new LinkedHashMap<>();
+		one.put("studyId", saved.getStudyId());
+		one.put("subject", subject);
+		one.put("category", saved.getCategory());
+		one.put("title", saved.getTitle());
+		one.put("studyDate", saved.getStudyDate());
+		one.put("estMinutes", saved.getEstMinutes());
+		one.put("checked", saved.getChecked());
+		return one;
 	}
 
 }
