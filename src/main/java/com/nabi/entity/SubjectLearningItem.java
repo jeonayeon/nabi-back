@@ -51,6 +51,10 @@ public class SubjectLearningItem {
 	@Column(name = "lecture_days", columnDefinition = "JSON")
 	private String lectureDays;
 
+	// 교재 목차 { unitKind, lectureCount, units: [{ name, level, from, to }] }. 직접 적거나 사진에서 읽은 것. 없으면 null
+	@Column(name = "toc", columnDefinition = "JSON")
+	private String toc;
+
 	@ColumnDefault("0")
 	@Column(name = "sort_no", nullable = false)
 	private Integer sortNo;

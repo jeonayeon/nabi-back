@@ -48,6 +48,9 @@ public class PlanDto {
 	private Long engSubjectPlanId;
 	private LocalDateTime completedAt;
 	private String excludedDates;
+	private String appliedData;
+	
+
 
 	public Plan toEntity() {
 		return Plan.builder()
@@ -79,6 +82,7 @@ public class PlanDto {
 				.engSubjectPlan(engSubjectPlanId == null ? null : SubjectPlan.builder().subjectPlanId(engSubjectPlanId).build())
 				.completedAt(completedAt)
 				.excludedDates(excludedDates)
+				.appliedData(appliedData)
 				.build();
 	}
 }

@@ -95,6 +95,7 @@ public class Report {
 				.answeredBy(answeredBy == null ? null : answeredBy.getMemberId())
 				.answeredAt(answeredAt)
 				.createdAt(createdAt)
+				.memberName(member == null ? null : member.getName())
 				.build();
 	}
 }

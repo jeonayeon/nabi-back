@@ -41,7 +41,7 @@ public class PrincipalDetails implements UserDetails, OAuth2User {
 	@Override
 	public Collection<? extends GrantedAuthority> getAuthorities() {
 		Collection<GrantedAuthority> collect = new ArrayList<>();
-		collect.add(()->member.getRole());
+		collect.add(()->"ROLE_"+member.getRole());
 		return collect;
 	}
 
