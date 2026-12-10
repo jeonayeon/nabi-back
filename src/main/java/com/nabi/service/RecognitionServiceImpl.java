@@ -125,23 +125,78 @@ public class RecognitionServiceImpl
             String subjectCode =
                     submission.getSubjectCode()
                               .getSubjectCode();
+            
 
+	         // ========================================
+	         // 직접 입력(TEXT) AI 인식 처리
+	         // ========================================
+	
+	         if ("TEXT".equals(submission.getInputType())) {
+	
+	             // 1. 직접 입력 원본 조회
+	             String originalText = submission.getOriginalText();
+	
+	             // 2. 원본 텍스트 존재 여부 검증
+	             if (originalText == null || originalText.isBlank()) {
+	
+	                 throw new IllegalStateException(
+	                     "직접 입력한 문제 원본이 존재하지 않습니다."
+	                 );
+	             }
+	
+	             // 3. 직접 입력 AI 인식 요청 로그
+	             log.info(
+	                 "직접 입력 AI 인식 시작 - jobId: {}, submissionId: {}",
+	                 jobId,
+	                 submission.getSubmissionId()
+	             );
+	
+	             // 4. Python 직접 입력 AI 인식 API 호출
+	             AiRecognitionResponseDto result =
+	                     aiRecognitionClient.recognizeText(
+	                         originalText,
+	                         subjectCode,
+	                         maxQuestions
+	                     );
+	
+	             // 5. 직접 입력 인식 결과 DTO 생성
+	             RecognitionFileResultDto textResult =
+	                     RecognitionFileResultDto.builder()
+	                         .fileId(null)
+	                         .recognitionResult(result)
+	                         .build();
+	
+	             // 6. 인식 결과 DB 저장
+	             recognitionTransactionService.saveRecognitionResult(
+	            	jobId,
+	            	List.of(textResult),
+	            	maxQuestions
+	            );
+	
+	             // 7. 직접 입력 AI 인식 완료 로그
+	             log.info(
+	                 "직접 입력 AI 인식 완료 - jobId: {}, questionCount: {}",
+	                 jobId,
+	                 result.getQuestionCount()
+	             );
+	
+	             // 8. 기존 이미지/PDF 인식 로직 실행 방지
+	             return;
+	         }
 
-            // 2-2. 원본 파일 목록 조회
-            List<SubmissionFile> files =
-                    submissionFileRepository
-                        .findBySubmission_SubmissionIdOrderBySortNoAsc(
-                            submission.getSubmissionId()
-                        );
+	         // 2-2. 원본 파일 목록 조회
+	         List<SubmissionFile> files =
+	                 submissionFileRepository
+	                     .findBySubmission_SubmissionIdOrderBySortNoAsc(
+	                         submission.getSubmissionId()
+	                     );
 
+	         if (files.isEmpty()) {
 
-            if (files.isEmpty()) {
-
-                throw new IllegalStateException(
-                    "인식할 원본 파일이 없습니다."
-                );
-            }
-
+	             throw new IllegalStateException(
+	                 "인식할 원본 파일이 없습니다."
+	             );
+	         }
 
             // ========================================
             // 3. 파일별 AI 인식 요청

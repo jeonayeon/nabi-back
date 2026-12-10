@@ -81,14 +81,28 @@ public class SecurityConfig {
 			.and()
 			.successHandler(oAuth2SuccessHandler); // 인증 성공 후 토큰 만들어 리액트에 전송
 			
-	        
-        
-        //   3) 인가 규칙 : URL별 접근 권한 + 놀이기구 직원(JwtAuthorizationFilter) 배치
-        http.addFilter(new JwtAuthorizationFilter(authenticationManager, memberRepository))
-           .authorizeRequests()
-           //.antMatchers).authenticated() // 로그인 필수
-           .antMatchers("/admin/**").access("hasRole('ADMIN')") // "/admin"으로 시작하는 URL은 ADMIN만 접근 가능
-           .anyRequest().permitAll();
+
+		// 3) 인가 규칙 : URL별 접근 권한 + JWT 인가 필터
+		http.addFilter(
+		        new JwtAuthorizationFilter(
+		            authenticationManager,
+		            memberRepository
+		        )
+		    )
+		    .authorizeRequests()
+
+		    // 관리자 전용 API
+		    .antMatchers("/admin/**")
+		    .access("hasRole('ADMIN')")
+
+		    // 문제풀이 관련 API 로그인 필수
+		    .antMatchers("/api/problems/**")
+		    .authenticated()
+
+		    // 나머지 API 기존 접근 정책 유지
+		    .anyRequest()
+		    .permitAll();
+
         
         
         //   4) 로그아웃 시, 쿠키 만료(CustomerLogoutHandler) + 리다이렉트 없이 200 OK 반환

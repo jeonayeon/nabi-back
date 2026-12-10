@@ -267,62 +267,50 @@ public class RecognitionConfirmServiceImpl
         return submission;
     }
 
-
-    // ========================================
-    // 6. 제출 및 인식 상태 검증
-    // ========================================
-
-    private void validateSubmission(
-        ProblemSubmission submission
-    ) {
-
-        // 6-1. 제출 상태 확인
-        if (
-
-            !"DRAFT".equals(submission.getStatus())
-
-            || submission.getConfirmedAt() != null
-
-        ) {
-
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "현재 제출 상태에서는 최종 확인할 수 없습니다."
-            );
-        }
-
-
-        // 6-2. 직접 입력 문항은 OCR 작업 없음
-        if ("TEXT".equals(submission.getInputType())) {
-
-            return;
-        }
-
-
-        // 6-3. 최초 인식 작업 조회
-        RecognitionJob job =
-                recognitionJobRepository
-                    .findTopBySubmissionIdOrderByJobIdDesc(
-                        submission.getSubmissionId()
-                    )
-                    .orElseThrow(() ->
-                        new ResponseStatusException(
-                            HttpStatus.NOT_FOUND,
-                            "인식 작업이 존재하지 않습니다."
-                        )
-                    );
-
-
-        // 6-4. 인식 완료 여부 확인
-        if (!"SUCCESS".equals(job.getStatus())) {
-
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "문제 인식이 완료되지 않았습니다."
-            );
-        }
-    }
-
+	 // ========================================
+	 // 6. 제출 및 인식 상태 검증
+	 // ========================================
+	
+	 private void validateSubmission(
+	     ProblemSubmission submission
+	 ) {
+	
+	     // 6-1. 제출 상태 확인
+	     if (
+	         !"DRAFT".equals(submission.getStatus())
+	         || submission.getConfirmedAt() != null
+	     ) {
+	
+	         throw new ResponseStatusException(
+	             HttpStatus.CONFLICT,
+	             "현재 제출 상태에서는 최종 확인할 수 없습니다."
+	         );
+	     }
+	
+	
+	     // 6-2. IMAGE / PDF / TEXT 공통 인식 작업 조회
+	     RecognitionJob job =
+	             recognitionJobRepository
+	                 .findTopBySubmissionIdOrderByJobIdDesc(
+	                     submission.getSubmissionId()
+	                 )
+	                 .orElseThrow(() ->
+	                     new ResponseStatusException(
+	                         HttpStatus.NOT_FOUND,
+	                         "인식 작업이 존재하지 않습니다."
+	                     )
+	                 );
+	
+	
+	     // 6-3. 인식 완료 여부 확인
+	     if (!"SUCCESS".equals(job.getStatus())) {
+	
+	         throw new ResponseStatusException(
+	             HttpStatus.CONFLICT,
+	             "문제 인식이 완료되지 않았습니다."
+	         );
+	     }
+	 }
 
     // ========================================
     // 7. 재검사 진행 여부 검증

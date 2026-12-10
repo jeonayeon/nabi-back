@@ -30,6 +30,8 @@ import com.nabi.repository.RecognitionJobRepository;
 import com.nabi.repository.SubmittedQuestionRepository;
 import com.nabi.repository.SubmissionFileRepository;
 
+import com.nabi.util.RecognitionRetryPolicy;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -51,7 +53,7 @@ public class RecognitionRetryTransactionService {
     private final ObjectMapper objectMapper;
 
 
-    private static final int MAX_RETRY_COUNT = 3;
+    private static final int MAX_RETRY_COUNT = RecognitionRetryPolicy.MAX_RETRY_COUNT;
 
 
     // ========================================
@@ -527,14 +529,36 @@ public class RecognitionRetryTransactionService {
         }
 
 
-        // 최신 문항 정보 재조회 및 반환
-        return findQuestion(
 
-            context.getSubmissionId(),
+	     // 최신 문항 정보 재조회
+	     SubmittedQuestionDto response =
+	             findQuestion(
+	
+	                 context.getSubmissionId(),
+	
+	                 context.getQuestionId()
+	
+	             ).toDto();
+	
+	
+	     // 추가 AI 재검사 가능 여부 계산
+	     response.setCanRetryRecognition(
+	
+	         RecognitionRetryPolicy.canRetry(
+	
+	             submission,
+	
+	             response,
+	
+	             "SUCCESS"
+	
+	         )
+	
+	     );
+	
+	
+	     return response;
 
-            context.getQuestionId()
-
-        ).toDto();
     }
 
 

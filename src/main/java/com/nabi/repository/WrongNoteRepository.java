@@ -3,6 +3,12 @@ package com.nabi.repository;
 import java.util.List;
 import java.util.Optional;
 
+import javax.persistence.LockModeType;
+
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.nabi.entity.WrongNote;
@@ -43,4 +49,18 @@ public interface WrongNoteRepository extends JpaRepository<WrongNote, Long> {
             Long memberId,
             String status
     );
+    
+	// ========================================
+    // 오답 재풀이 대상 조회 및 쓰기 잠금
+	// ========================================
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query(
+	    "SELECT w FROM WrongNote w " +
+	    "WHERE w.wrongNoteId = :wrongNoteId " +
+	    "AND w.member.memberId = :memberId"
+	)
+	Optional<WrongNote> findByIdAndMemberIdForUpdate(
+         @Param("wrongNoteId") Long wrongNoteId,
+         @Param("memberId") Long memberId
+	);
 }

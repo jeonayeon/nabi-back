@@ -96,6 +96,54 @@ public class RecognitionTransactionService {
                             "문제 제출 정보가 존재하지 않습니다."
                         )
                     );
+        
+
+	     // 2-3-1. 문제 입력 유형 확인
+	     String inputType = submission.getInputType();
+	
+	     boolean isText = "TEXT".equals(inputType);
+	
+	
+	     // 2-3-2. 지원 입력 유형 검증
+	     if (!isText
+	             && !"IMAGE".equals(inputType)
+	             && !"PDF".equals(inputType)) {
+	
+	         throw new IllegalStateException(
+	             "지원하지 않는 문제 입력 유형입니다."
+	         );
+	     }
+	
+	
+	     // 2-3-3. 인식 결과 존재 여부 검증
+	     if (fileResults == null || fileResults.isEmpty()) {
+	
+	         throw new IllegalStateException(
+	             "저장할 인식 결과가 없습니다."
+	         );
+	     }
+	
+	
+	     // 2-3-4. 직접 입력 전용 검증
+	     if (isText) {
+	
+	         // 직접 입력 원본 존재 여부 확인
+	         if (submission.getOriginalText() == null
+	                 || submission.getOriginalText().isBlank()) {
+	
+	             throw new IllegalStateException(
+	                 "직접 입력한 문제 원본이 존재하지 않습니다."
+	             );
+	         }
+	
+	         // 직접 입력은 하나의 인식 결과로 처리
+	         if (fileResults.size() != 1) {
+	
+	             throw new IllegalStateException(
+	                 "직접 입력 인식 결과는 하나의 결과 단위로 반환되어야 합니다."
+	             );
+	         }
+	     }
 
 
         // 2-4. 기존 문항 중복 저장 방지
@@ -140,20 +188,73 @@ public class RecognitionTransactionService {
         // 3. 파일별 인식 결과 저장
         // ========================================
 
-        for (RecognitionFileResultDto fileResult
-                : fileResults) {
 
-            SubmissionFile file =
-                    submissionFileRepository
-                        .findBySubmission_SubmissionIdAndFileId(
-                            submission.getSubmissionId(),
-                            fileResult.getFileId()
-                        )
-                        .orElseThrow(() ->
-                            new IllegalArgumentException(
-                                "원본 파일이 존재하지 않습니다."
-                            )
-                        );
+		for (RecognitionFileResultDto fileResult
+		        : fileResults) {
+		
+		    // 인식 결과 데이터 검증
+		    if (fileResult == null
+		            || fileResult.getRecognitionResult() == null) {
+		
+		        throw new IllegalStateException(
+		            "AI 인식 결과가 존재하지 않습니다."
+		        );
+		    }
+		
+		
+		    // 원본 파일 초기화
+		    SubmissionFile file = null;
+		
+		
+		    // ========================================
+		    // TEXT 직접 입력 처리
+		    // ========================================
+		
+		    if (isText) {
+		
+		        // 직접 입력에는 원본 파일이 존재하지 않음
+		        if (fileResult.getFileId() != null) {
+		
+		            throw new IllegalStateException(
+		                "직접 입력 인식 결과에는 파일 ID가 존재할 수 없습니다."
+		            );
+		        }
+		
+		    } else {
+		
+		        // ========================================
+		        // IMAGE / PDF 원본 파일 처리
+		        // ========================================
+		
+		        // 파일 ID 존재 여부 검증
+		        if (fileResult.getFileId() == null) {
+		
+		            throw new IllegalStateException(
+		                "인식 결과의 원본 파일 ID가 누락되었습니다."
+		            );
+		        }
+		
+		
+		        // 현재 제출 정보에 속한 원본 파일 조회
+		        file = submissionFileRepository
+		
+		            .findBySubmission_SubmissionIdAndFileId(
+		
+		                submission.getSubmissionId(),
+		
+		                fileResult.getFileId()
+		
+		            )
+		
+		            .orElseThrow(() ->
+		
+		                new IllegalArgumentException(
+		                    "원본 파일이 존재하지 않습니다."
+		                )
+		
+		            );
+		    }
+
 
 
             // 파일 내부의 상위 문항 연결 정보
@@ -181,7 +282,13 @@ public class RecognitionTransactionService {
 
 
             for (AiRecognizedQuestionDto aiQuestion : questions) {
+            	// 직접 입력 문항의 이미지 위치 정보 검증
+            	if (isText && aiQuestion.getImageRegion() != null) {
 
+            	    throw new IllegalStateException(
+            	        "직접 입력 문항에는 이미지 위치 정보가 존재할 수 없습니다."
+            	    );
+            	}
                 SubmittedQuestion parentQuestion = null;
 
 

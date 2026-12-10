@@ -1,9 +1,11 @@
+
 package com.nabi.controller;
 
-import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.Resource;
 
 import org.springframework.http.ResponseEntity;
+
+import org.springframework.security.core.Authentication;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,15 +17,20 @@ import com.nabi.dto.recognition.RecognitionResultDto;
 
 import com.nabi.service.RecognitionQueryService;
 
+import com.nabi.util.AuthenticatedMemberUtil;
+
 import lombok.RequiredArgsConstructor;
 
-@Profile("upload-test")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/problems")
 public class RecognitionQueryController {
 
-    private final RecognitionQueryService recognitionQueryService;
+    private final RecognitionQueryService
+            recognitionQueryService;
+
+    private final AuthenticatedMemberUtil
+            authenticatedMemberUtil;
 
 
     // ========================================
@@ -34,13 +41,19 @@ public class RecognitionQueryController {
     public ResponseEntity<RecognitionStatusDto>
             getRecognitionStatus(
 
+        Authentication authentication,
+
         @PathVariable Long submissionId
 
     ) {
 
-        // 개발 단계 임시 회원 ID
-        Long memberId = 1L;
+        // 1-1. 실제 로그인 회원 ID 조회
+        Long memberId =
+                authenticatedMemberUtil
+                    .getMemberId(authentication);
 
+
+        // 1-2. 인식 작업 상태 조회
         RecognitionStatusDto result =
                 recognitionQueryService
                     .getRecognitionStatus(
@@ -48,6 +61,8 @@ public class RecognitionQueryController {
                         submissionId
                     );
 
+
+        // 1-3. 조회 결과 반환
         return ResponseEntity.ok(result);
     }
 
@@ -60,13 +75,19 @@ public class RecognitionQueryController {
     public ResponseEntity<RecognitionResultDto>
             getRecognitionResult(
 
+        Authentication authentication,
+
         @PathVariable Long submissionId
 
     ) {
 
-        // 개발 단계 임시 회원 ID
-        Long memberId = 1L;
+        // 2-1. 실제 로그인 회원 ID 조회
+        Long memberId =
+                authenticatedMemberUtil
+                    .getMemberId(authentication);
 
+
+        // 2-2. 인식 결과 조회
         RecognitionResultDto result =
                 recognitionQueryService
                     .getRecognitionResult(
@@ -74,6 +95,8 @@ public class RecognitionQueryController {
                         submissionId
                     );
 
+
+        // 2-3. 조회 결과 반환
         return ResponseEntity.ok(result);
     }
 
@@ -85,18 +108,23 @@ public class RecognitionQueryController {
     @GetMapping("/files/{fileId}")
     public ResponseEntity<Resource> getOriginalFile(
 
+        Authentication authentication,
+
         @PathVariable Long fileId
 
     ) {
 
-        // 개발 단계 임시 회원 ID
-        Long memberId = 1L;
+        // 3-1. 실제 로그인 회원 ID 조회
+        Long memberId =
+                authenticatedMemberUtil
+                    .getMemberId(authentication);
 
+
+        // 3-2. 회원 소유 원본 파일 조회
         return recognitionQueryService
             .getOriginalFile(
                 memberId,
                 fileId
             );
     }
-
 }
