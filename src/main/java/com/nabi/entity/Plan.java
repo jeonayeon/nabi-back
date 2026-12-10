@@ -138,6 +138,10 @@ public class Plan {
 	@Column(name = "excluded_dates", columnDefinition = "JSON")
 	private String excludedDates;
 
+	// 1단계 "반영할 내 데이터" 체크 상태. 반영/미반영 true/false만 저장 (예: {"roadmap":true,"jokbo":false})
+	@Column(name = "applied_data", columnDefinition = "JSON")
+	private String appliedData;
+
 	// DB 기본값(DEFAULT)과 같은 값을 저장 직전에 채움. 비워 둔 채 저장해도 NOT NULL 오류가 나지 않음
 	@PrePersist
 	public void prePersist() {
@@ -181,6 +185,7 @@ public class Plan {
 				.engSubjectPlanId(engSubjectPlan == null ? null : engSubjectPlan.getSubjectPlanId())
 				.completedAt(completedAt)
 				.excludedDates(excludedDates)
+				.appliedData(appliedData)
 				.build();
 	}
 }
