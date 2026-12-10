@@ -15,6 +15,7 @@ import com.nabi.dto.recognition.RecognitionRetryContextDto;
 import com.nabi.dto.recognition.RecognitionRetryResponseDto;
 
 import com.nabi.util.FileStorageUtil;
+import com.nabi.util.RecognitionRetryPolicy;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,8 +37,7 @@ public class RecognitionRetryServiceImpl
 
 
     // 최대 재검사 횟수
-    private static final int MAX_RETRY_COUNT = 3;
-
+    private static final int MAX_RETRY_COUNT = RecognitionRetryPolicy.MAX_RETRY_COUNT;
 
     // ========================================
     // 1. 개별 문항 재검사
@@ -235,12 +235,9 @@ public class RecognitionRetryServiceImpl
 
         // 추가 재검사 가능 여부
         boolean canRetry =
-
-                needsReview
-
-                && remainingRetryCount > 0
-
-                && question.getReviewedAt() == null;
+                Boolean.TRUE.equals(
+                    question.getCanRetryRecognition()
+                );
 
 
         // 결과 안내 메시지

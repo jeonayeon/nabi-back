@@ -26,6 +26,7 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
 import com.nabi.dto.recognition.AiRecognitionResponseDto;
+import com.nabi.dto.recognition.AiTextRecognitionRequestDto;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -53,6 +54,8 @@ public class AiRecognitionClient {
                 "application/pdf"
             );
 
+    // 직접 입력 최대 허용 글자 수
+    private static final int MAX_TEXT_LENGTH = 20000;
 
     // ========================================
     // 2. 생성자 및 HTTP 통신 설정
@@ -249,6 +252,182 @@ public class AiRecognitionClient {
     }
 
 
+	 // ========================================
+	 // 3-1. FastAPI 직접 입력 문제 인식 요청
+	 // ========================================
+	
+	 public AiRecognitionResponseDto recognizeText(
+	
+	     String problemText,
+	     String subjectCode,
+	     int maxQuestions
+	
+	 ) {
+	
+	     // 1. 직접 입력 요청 데이터 검증
+	     validateTextRequest(
+	         problemText,
+	         subjectCode,
+	         maxQuestions
+	     );
+	
+	
+	     // 2. FastAPI 직접 입력 인식 URL
+	     String url =
+	             aiServerUrl + "/api/recognition/text";
+	
+	
+	     // 3. 직접 입력 요청 DTO 생성
+	     AiTextRecognitionRequestDto body =
+	             AiTextRecognitionRequestDto.builder()
+	
+	                 .problemText(problemText)
+	
+	                 .subjectCode(subjectCode)
+	
+	                 .maxQuestions(maxQuestions)
+	
+	                 .build();
+	
+	
+	     // 4. HTTP 요청 헤더 생성
+	     HttpHeaders headers = new HttpHeaders();
+	
+	     headers.setContentType(
+	         MediaType.APPLICATION_JSON
+	     );
+	
+	     headers.setAccept(
+	         java.util.Collections.singletonList(
+	             MediaType.APPLICATION_JSON
+	         )
+	     );
+	
+	
+	     // 5. HTTP 요청 객체 생성
+	     HttpEntity<AiTextRecognitionRequestDto>
+	             requestEntity =
+	                 new HttpEntity<>(
+	                     body,
+	                     headers
+	                 );
+	
+	
+	     try {
+	
+	         // 6. AI 인식 요청 로그
+	         log.info(
+	             "AI 직접 입력 인식 요청 - "
+	             + "subjectCode: {}, textLength: {}, maxQuestions: {}",
+	
+	             subjectCode,
+	
+	             problemText.codePointCount(
+	                 0,
+	                 problemText.length()
+	             ),
+	
+	             maxQuestions
+	         );
+	
+	
+	         // 7. FastAPI HTTP POST 요청
+	         ResponseEntity<AiRecognitionResponseDto>
+	                 response = restTemplate.exchange(
+	
+	                     url,
+	
+	                     HttpMethod.POST,
+	
+	                     requestEntity,
+	
+	                     AiRecognitionResponseDto.class
+	
+	                 );
+	
+	
+	         // 8. JSON 응답 DTO 변환 결과
+	         AiRecognitionResponseDto result =
+	                 response.getBody();
+	
+	
+	         // 9. 기존 공통 응답 데이터 검증
+	         validateResponse(
+	
+	             result,
+	
+	             maxQuestions
+	         );
+	
+	
+	         // 10. 직접 입력 전용 응답 검증
+	         validateTextResponse(result);
+	
+	
+	         // 11. AI 인식 성공 로그
+	         log.info(
+	
+	             "AI 직접 입력 인식 성공 - "
+	             + "questionCount: {}, reviewCount: {}",
+	
+	             result.getQuestionCount(),
+	
+	             result.getReviewCount()
+	         );
+	
+	
+	         // 12. 최종 결과 반환
+	         return result;
+	
+	
+	     } catch (ResourceAccessException e) {
+	
+	         log.error(
+	             "FastAPI 직접 입력 인식 서버 연결 또는 응답 오류"
+	         );
+	
+	         throw new IllegalStateException(
+	
+	             "AI 서버에 연결할 수 없거나 응답 시간이 초과되었습니다.",
+	
+	             e
+	         );
+	
+	
+	     } catch (RestClientResponseException e) {
+	
+	         log.error(
+	
+	             "FastAPI 직접 입력 인식 HTTP 요청 실패 - status: {}",
+	
+	             e.getRawStatusCode()
+	         );
+	
+	         throw new IllegalStateException(
+	
+	             "AI 서버에서 직접 입력 문제 인식 요청을 처리하지 못했습니다.",
+	
+	             e
+	         );
+	
+	
+	     } catch (RestClientException e) {
+	
+	         log.error(
+	             "FastAPI 직접 입력 인식 HTTP 통신 또는 응답 변환 실패"
+	         );
+	
+	         throw new IllegalStateException(
+	
+	             "AI 서버의 직접 입력 인식 응답을 처리할 수 없습니다.",
+	
+	             e
+	         );
+	
+	     }
+	 }
+
+
     // ========================================
     // 4. 요청 데이터 검증
     // ========================================
@@ -308,6 +487,86 @@ public class AiRecognitionClient {
         }
 
     }
+
+
+	 // ========================================
+	 // 4-1. 직접 입력 요청 데이터 검증
+	 // ========================================
+	
+	 private void validateTextRequest(
+	
+	     String problemText,
+	     String subjectCode,
+	     int maxQuestions
+	
+	 ) {
+	
+	     // 1. 직접 입력 원본 존재 여부 검증
+	     if (
+	
+	         problemText == null
+	
+	         || problemText.isBlank()
+	
+	     ) {
+	
+	         throw new IllegalArgumentException(
+	             "문제 내용을 직접 입력해 주세요."
+	         );
+	
+	     }
+	
+	
+	     // 2. 최대 입력 글자 수 검증
+	     int textLength = problemText.codePointCount(
+	
+	         0,
+	
+	         problemText.length()
+	
+	     );
+	
+	     if (textLength > MAX_TEXT_LENGTH) {
+	
+	         throw new IllegalArgumentException(
+	             "직접 입력 내용은 20,000자를 초과할 수 없습니다."
+	         );
+	
+	     }
+	
+	
+	     // 3. 과목 코드 검증
+	     if (
+	
+	         subjectCode == null
+	
+	         || !ALLOWED_SUBJECT_CODES.contains(subjectCode)
+	
+	     ) {
+	
+	         throw new IllegalArgumentException(
+	             "지원하지 않는 과목 코드입니다."
+	         );
+	
+	     }
+	
+	
+	     // 4. 최대 인식 문항 수 검증
+	     if (
+	
+	         maxQuestions < 1
+	
+	         || maxQuestions > 150
+	
+	     ) {
+	
+	         throw new IllegalArgumentException(
+	             "최대 인식 가능 문항 수가 올바르지 않습니다."
+	         );
+	
+	     }
+	
+	 }
 
 
     // ========================================
@@ -786,5 +1045,123 @@ public class AiRecognitionClient {
 	        }
 	    }
 	}
+	
+
+	// ========================================
+	// 8. 직접 입력 전용 응답 데이터 검증
+	// ========================================
+
+	private void validateTextResponse(
+
+	    AiRecognitionResponseDto result
+
+	) {
+
+	    // 8-1. 문항 번호 중복 확인용 Set
+	    Set<String> questionNos =
+	            new java.util.HashSet<>();
+
+	    // 8-2. 상위 문항 번호 확인용 Set
+	    Set<String> groupQuestionNos =
+	            new java.util.HashSet<>();
+
+	    // 8-3. 문항 순서 검증
+	    int expectedSortNo = 1;
+
+
+	    // 8-4. 개별 문항 검증
+	    for (var question : result.getQuestions()) {
+
+	        // 이미지 원본 위치 검증
+	        if (question.getImageRegion() != null) {
+
+	            throw new IllegalStateException(
+	                "직접 입력 문항에는 이미지 위치 정보가 존재할 수 없습니다."
+	            );
+
+	        }
+
+
+	        // 문항 번호 중복 검증
+	        if (!questionNos.add(question.getQuestionNo())) {
+
+	            throw new IllegalStateException(
+	                "중복된 직접 입력 문항 번호가 존재합니다."
+	            );
+
+	        }
+
+
+	        // 문항 정렬 순서 검증
+	        if (question.getSortNo() != expectedSortNo) {
+
+	            throw new IllegalStateException(
+	                "직접 입력 문항의 정렬 순서가 올바르지 않습니다."
+	            );
+
+	        }
+
+	        expectedSortNo++;
+
+
+	        // 문제 유형 검증
+	        String questionType =
+	                question.getQuestionType();
+
+	        if (
+
+	            questionType == null
+
+	            || !Set.of(
+
+	                "MULTIPLE_CHOICE",
+	                "SHORT_ANSWER",
+	                "ESSAY",
+	                "GROUP",
+	                "UNKNOWN"
+
+	            ).contains(questionType)
+
+	        ) {
+
+	            throw new IllegalStateException(
+	                "직접 입력 문제 유형이 올바르지 않습니다."
+	            );
+
+	        }
+
+
+	        // 상위 문항 연결 검증
+	        String parentQuestionNo =
+	                question.getParentQuestionNo();
+
+	        if (
+
+	            parentQuestionNo != null
+
+	            && !groupQuestionNos.contains(parentQuestionNo)
+
+	        ) {
+
+	            throw new IllegalStateException(
+	                "직접 입력 문항의 상위 문항 연결이 올바르지 않습니다."
+	            );
+
+	        }
+
+
+	        // GROUP 문항 번호 등록
+	        if ("GROUP".equals(questionType)) {
+
+	            groupQuestionNos.add(
+	                question.getQuestionNo()
+	            );
+
+	        }
+
+	    }
+
+	}
+
 
 }

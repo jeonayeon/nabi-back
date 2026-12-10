@@ -32,6 +32,7 @@ import com.nabi.repository.SubmissionFileRepository;
 import com.nabi.repository.SubmittedQuestionRepository;
 
 import com.nabi.util.FileStorageUtil;
+import com.nabi.util.RecognitionRetryPolicy;
 
 import lombok.RequiredArgsConstructor;
 
@@ -190,11 +191,40 @@ public class RecognitionQueryServiceImpl
                 findQuestions(submissionId);
 
 
-        // 2-6. Entity -> DTO 변환
-        List<SubmittedQuestionDto> questionDtos =
-                questions.stream()
-                    .map(SubmittedQuestion::toDto)
-                    .collect(Collectors.toList());
+
+	     // 2-6. Entity -> DTO 변환
+	     List<SubmittedQuestionDto> questionDtos =
+	             questions.stream()
+	
+	                 .map(question -> {
+	
+	                     // 기본 문항 DTO 변환
+	                     SubmittedQuestionDto dto =
+	                             question.toDto();
+	
+	
+	                     // AI 재검사 가능 여부 계산
+	                     dto.setCanRetryRecognition(
+	
+	                         RecognitionRetryPolicy.canRetry(
+	
+	                             submission,
+	
+	                             dto,
+	
+	                             status
+	
+	                         )
+	
+	                     );
+	
+	
+	                     return dto;
+	
+	                 })
+	
+	                 .collect(Collectors.toList());
+
 
 
         // 2-7. 최종 인식 결과 반환
@@ -219,6 +249,13 @@ public class RecognitionQueryServiceImpl
 
             .inputType(
                 submission.getInputType()
+            )
+            
+            // 직접 입력 원본 반환
+            .originalText(
+                "TEXT".equals(submission.getInputType())
+                    ? submission.getOriginalText()
+                    : null
             )
 
             .learningType(
@@ -417,53 +454,91 @@ public class RecognitionQueryServiceImpl
     }
 
 
-    // ========================================
-    // 5. 최근 인식 작업 조회
-    // ========================================
+	 // ========================================
+	 // 5. 최근 인식 작업 조회
+	 // ========================================
+	
+	 private RecognitionJob findLatestRecognitionJob(
+	
+	     ProblemSubmission submission
+	
+	 ) {
+	
+	     // IMAGE / PDF / TEXT 공통 인식 작업 조회
+	     RecognitionJob job =
+	             recognitionJobRepository
+	                 .findTopBySubmissionIdOrderByJobIdDesc(
+	                     submission.getSubmissionId()
+	                 )
+	                 .orElse(null);
+	
+	
+	     // 인식 작업이 존재하면 반환
+	     if (job != null) {
+	
+	         return job;
+	     }
+	
+	
+	     // 기존 직접 입력 데이터 호환 처리
+	     if ("TEXT".equals(submission.getInputType())
+	             && submission.getOriginalText() == null
+	             && submittedQuestionRepository
+	                 .existsBySubmission_SubmissionId(
+	                     submission.getSubmissionId()
+	                 )) {
+	
+	         return null;
+	     }
+	
+	
+	     // 인식 작업이 존재하지 않는 경우
+	     throw new ResponseStatusException(
+	
+	         HttpStatus.NOT_FOUND,
+	
+	         "인식 작업이 존재하지 않습니다."
+	
+	     );
+	 }
 
-    private RecognitionJob findLatestRecognitionJob(
 
-        ProblemSubmission submission
+	// ========================================
+	// 6. 인식 상태 반환
+	// ========================================
 
-    ) {
+	private String resolveStatus(
 
-        // 직접 입력 방식은 OCR 작업 없음
-        if ("TEXT".equals(submission.getInputType())) {
+	    ProblemSubmission submission,
 
-            return null;
-        }
+	    RecognitionJob job
 
-        return recognitionJobRepository
-            .findTopBySubmissionIdOrderByJobIdDesc(
-                submission.getSubmissionId()
-            )
-            .orElseThrow(() ->
-                new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "인식 작업이 존재하지 않습니다."
-                )
-            );
-    }
+	) {
+
+	    // 신규 TEXT 및 기존 IMAGE / PDF 인식 상태
+	    if (job != null) {
+
+	        return job.getStatus();
+	    }
 
 
-    // ========================================
-    // 6. 인식 상태 반환
-    // ========================================
+	    // 기존 직접 입력 데이터 호환 처리
+	    if ("TEXT".equals(submission.getInputType())
+	            && submission.getOriginalText() == null) {
 
-    private String resolveStatus(
+	        return "NOT_REQUIRED";
+	    }
 
-        ProblemSubmission submission,
-        RecognitionJob job
 
-    ) {
+	    // 비정상 인식 작업 처리
+	    throw new ResponseStatusException(
 
-        if ("TEXT".equals(submission.getInputType())) {
+	        HttpStatus.NOT_FOUND,
 
-            return "NOT_REQUIRED";
-        }
+	        "인식 작업이 존재하지 않습니다."
 
-        return job.getStatus();
-    }
+	    );
+	}
 
 
     // ========================================

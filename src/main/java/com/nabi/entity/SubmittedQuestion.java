@@ -180,6 +180,10 @@ public class SubmittedQuestion {
 				.solutionStatus(solutionStatus)
 				.solutionFailureType(solutionFailureType)
 				.recognitionRetryCount(recognitionRetryCount)
+				// 재검사 진행 여부 반환
+				.recognitionRetryInProgress(
+				    Boolean.TRUE.equals(recognitionRetryInProgress)
+				)
 				.studentSolution(studentSolution)
 				.imageRegion(imageRegion)
 				.recognitionConfidence(recognitionConfidence)

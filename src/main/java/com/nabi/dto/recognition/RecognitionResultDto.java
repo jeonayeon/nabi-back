@@ -1,3 +1,4 @@
+
 package com.nabi.dto.recognition;
 
 import java.util.List;
@@ -29,6 +30,9 @@ public class RecognitionResultDto {
 
     // 입력 유형
     private String inputType;
+
+    // 직접 입력한 문제 및 학생 답안 원본 (신규)
+    private String originalText;
 
     // 학습 유형
     private String learningType;

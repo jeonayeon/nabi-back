@@ -54,6 +54,9 @@ public class SubmittedQuestionDto {
 	
 	// 재검사 진행 중 여부
 	private Boolean recognitionRetryInProgress;
+	
+	// 개별 문항 AI 인식 재검사 가능 여부
+	private Boolean canRetryRecognition;
 
 	public SubmittedQuestion toEntity() {
 		return SubmittedQuestion.builder()
@@ -71,6 +74,8 @@ public class SubmittedQuestionDto {
 				.studentAnswer(studentAnswer)
 				.answerStatus(answerStatus)
 				.answerFailureType(answerFailureType)
+				// 학생 풀이 과정 변환 (누락 코드 추가)
+				.studentSolution(studentSolution)
 				.solutionStatus(solutionStatus)
 				.solutionFailureType(solutionFailureType)
 				.recognitionRetryCount(
@@ -78,7 +83,9 @@ public class SubmittedQuestionDto {
 				        ? 0
 				        : recognitionRetryCount
 				)
-				.recognitionRetryInProgress(recognitionRetryInProgress)
+				.recognitionRetryInProgress(
+					Boolean.TRUE.equals(recognitionRetryInProgress)
+				)
 				.imageRegion(imageRegion)
 				.recognitionConfidence(recognitionConfidence)
 				.needsReview(needsReview)

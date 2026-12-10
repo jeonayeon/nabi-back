@@ -23,7 +23,6 @@ import com.nabi.entity.Study;
 import com.nabi.entity.Subject;
 import com.nabi.entity.SubjectPlan;
 import com.nabi.entity.SubmissionFile;
-import com.nabi.entity.SubmittedQuestion;
 
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.ProblemSubmissionRepository;
@@ -31,7 +30,6 @@ import com.nabi.repository.RecognitionJobRepository;
 import com.nabi.repository.StudyRepository;
 import com.nabi.repository.SubjectRepository;
 import com.nabi.repository.SubmissionFileRepository;
-import com.nabi.repository.SubmittedQuestionRepository;
 
 import com.nabi.util.FileStorageUtil;
 import com.nabi.util.FileValidationUtil;
@@ -55,7 +53,6 @@ public class ProblemUploadServiceImpl
     private final ProblemSubmissionRepository problemSubmissionRepository;
     private final SubmissionFileRepository submissionFileRepository;
     private final RecognitionJobRepository recognitionJobRepository;
-    private final SubmittedQuestionRepository submittedQuestionRepository;
     
     private final ApplicationEventPublisher eventPublisher;
 
@@ -68,6 +65,8 @@ public class ProblemUploadServiceImpl
     // 파일당 최대 용량 : 10MB
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
 
+    // 직접 입력 최대 허용 글자 수
+    private static final int MAX_TEXT_LENGTH = 20000;
 
     // ========================================
     // 1. 문제 업로드
@@ -107,59 +106,55 @@ public class ProblemUploadServiceImpl
                 ? Collections.emptyList()
                 : request.getFiles();
         
-        // 전체 PDF 페이지 수
-        int totalPdfPages = 0;
 
-        // 실제 파일 내용 검증
-        for (MultipartFile file : files) {
-
-            // PDF인 경우 페이지 수 누적
-            totalPdfPages += fileValidationUtil.validateFile(file);
-
-            // 전체 PDF 페이지 수 검증
-            fileValidationUtil.validateTotalPdfPages(totalPdfPages);
-        }
-
-        // 중복 파일 검증
-        fileValidationUtil.validateDuplicateFiles(files);
-
-        // 1-6. 문제 제출 기본 정보 생성
-        ProblemSubmission submission = ProblemSubmission.builder()
-                .member(member)
-                .study(study)
-                .subjectCode(subject)
-                .inputType(request.getInputType())
-                .learningType(request.getLearningType())
-                .status("DRAFT")
-                .build();
-
-        // 문제 제출 정보 DB 저장
-        submission = problemSubmissionRepository.save(submission);
+	     // IMAGE / PDF 입력인 경우에만 파일 검증
+	     if (!"TEXT".equals(request.getInputType())) {
+	
+	         // 전체 PDF 페이지 수
+	         int totalPdfPages = 0;
+	
+	         // 실제 파일 내용 검증
+	         for (MultipartFile file : files) {
+	
+	             // PDF인 경우 페이지 수 누적
+	             totalPdfPages += fileValidationUtil.validateFile(file);
+	
+	             // 전체 PDF 페이지 수 검증
+	             fileValidationUtil.validateTotalPdfPages(totalPdfPages);
+	         }
+	
+	         // 중복 파일 검증
+	         fileValidationUtil.validateDuplicateFiles(files);
+	     }
 
 
-        // ========================================
-        // 1-7. 직접 입력 문제 처리
-        // ========================================
-        if ("TEXT".equals(request.getInputType())) {
-
-            SubmittedQuestion question = SubmittedQuestion.builder()
-                    .submission(submission)
-                    .questionNo("1")
-                    .sortNo(1)
-                    .questionText(request.getProblemText().trim())
-                    .needsReview(true)
-                    .build();
-
-            submittedQuestionRepository.save(question);
-
-            // 직접 입력은 OCR 작업 생략
-            return ProblemUploadResponseDto.builder()
-                    .submissionId(submission.getSubmissionId())
-                    .jobId(null)
-                    .status("NOT_REQUIRED")
-                    .fileCount(0)
-                    .build();
-        }
+	     // 1-6. 문제 제출 기본 정보 생성
+	     ProblemSubmission submission = ProblemSubmission.builder()
+	
+	             .member(member)
+	
+	             .study(study)
+	
+	             .subjectCode(subject)
+	
+	             .inputType(request.getInputType())
+	
+	             // 직접 입력 유형인 경우에만 원본 저장
+	             .originalText(
+	                 "TEXT".equals(request.getInputType())
+	                     ? request.getProblemText()
+	                     : null
+	             )
+	
+	             .learningType(request.getLearningType())
+	
+	             .status("DRAFT")
+	
+	             .build();
+	
+	
+	     // 문제 제출 정보 DB 저장
+	     submission = problemSubmissionRepository.save(submission);
 
 
         // ========================================
@@ -329,17 +324,54 @@ public class ProblemUploadServiceImpl
                     "파일 업로드와 직접 입력 중 하나만 선택해 주세요.");
         }
 
-        // 직접 입력 검증
-        if ("TEXT".equals(inputType)) {
 
-            if (!hasText || hasFiles) {
+	     // 직접 입력 검증
+	     if ("TEXT".equals(inputType)) {
+	
+	         // 직접 입력 원본 존재 여부 검증
+	         if (!hasText || hasFiles) {
+	
+	             throw new IllegalArgumentException(
+	                 "문제 내용을 직접 입력해 주세요."
+	             );
+	         }
+	
+	
+	         // 직접 입력 원본 조회
+	         String problemText = request.getProblemText();
+	
+	
+	         // 최대 입력 글자 수 검증
+	         int textLength = problemText.codePointCount(
+	             0,
+	             problemText.length()
+	         );
+	
+	         if (textLength > MAX_TEXT_LENGTH) {
+	
+	             throw new IllegalArgumentException(
+	                 "직접 입력 내용은 20,000자를 초과할 수 없습니다."
+	             );
+	         }
+	
+	
+	         // 직접 입력 지원 과목 검증
+	         String subjectCode = request.getSubjectCode();
+	
+	         if (!"KOR".equals(subjectCode)
+	                 && !"ENG".equals(subjectCode)
+	                 && !"MATH".equals(subjectCode)) {
+	
+	             throw new IllegalArgumentException(
+	                 "지원하지 않는 과목 코드입니다."
+	             );
+	         }
+	
+	
+	         // 직접 입력 검증 완료
+	         return;
+	     }
 
-                throw new IllegalArgumentException(
-                        "문제 내용을 직접 입력해 주세요.");
-            }
-
-            return;
-        }
 
         // 업로드 파일 존재 확인
         if (!hasFiles) {

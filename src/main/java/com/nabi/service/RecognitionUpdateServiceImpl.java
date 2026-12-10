@@ -25,6 +25,8 @@ import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.RecognitionJobRepository;
 import com.nabi.repository.SubmittedQuestionRepository;
 
+import com.nabi.util.RecognitionRetryPolicy;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -143,14 +145,34 @@ public class RecognitionUpdateServiceImpl
         // 3. 문항 유형별 수정
         // ========================================
 
-        if ("GROUP".equals(question.getQuestionType())) {
 
-            // 공통 지문은 답안 및 풀이 대상 제외
-            question.setChoices(null);
-            question.setStudentAnswer(null);
-            question.setStudentSolution(null);
+		if ("GROUP".equals(question.getQuestionType())) {
+		
+		    // 공통 지문은 객관식 보기 및 답안 대상 제외
+		    question.setChoices(null);
+		
+		    question.setStudentAnswer(null);
+		
+		    question.setAnswerStatus(null);
+		
+		    question.setAnswerFailureType(null);
+		
+		
+		    // 공통 지문은 학생 풀이 과정 대상 제외
+		    question.setStudentSolution(null);
+		
+		    question.setSolutionStatus(null);
+		
+		    question.setSolutionFailureType(null);
+		
+		
+		    // 공통 지문 직접 수정 완료 처리
+		    question.setNeedsReview(false);
+		
+		    question.setReviewReason(null);
+		
+		} else {
 
-        } else {
 
             // 3-1. 객관식 보기 검증
             validateChoices(
@@ -173,12 +195,31 @@ public class RecognitionUpdateServiceImpl
             );
 
 
-            // 3-4. 학생 답안 저장
-            question.setStudentAnswer(
-                normalizeText(
-                    request.getStudentAnswer()
-                )
-            );
+
+	         // 3-4. 학생 답안 저장
+	         String studentAnswer =
+	                 normalizeText(
+	                     request.getStudentAnswer()
+	                 );
+	
+	         question.setStudentAnswer(studentAnswer);
+	
+	
+	         // 사용자 직접 수정에 따른 답안 상태 갱신
+	         if (studentAnswer == null) {
+	
+	             // 학생이 미작성 답안으로 확인한 경우
+	             question.setAnswerStatus("BLANK");
+	
+	         } else {
+	
+	             // 사용자가 답안을 직접 입력한 경우
+	             question.setAnswerStatus("RECOGNIZED");
+	         }
+	
+	
+	         // 기존 답안 인식 실패 원인 초기화
+	         question.setAnswerFailureType(null);
 
 
             // 3-5. 수학 풀이 과정 저장
@@ -189,19 +230,46 @@ public class RecognitionUpdateServiceImpl
                                   .getSubjectCode()
                     );
 
-            if (isMath) {
 
-                question.setStudentSolution(
-                    normalizeText(
-                        request.getStudentSolution()
-                    )
-                );
+			if (isMath) {
+			
+			    // 학생 풀이 과정 정리
+			    String studentSolution =
+			            normalizeText(
+			                request.getStudentSolution()
+			            );
+			
+			
+			    // 학생 풀이 과정 저장
+			    question.setStudentSolution(
+			        studentSolution
+			    );
+			
+			
+			    // 직접 수정에 따른 풀이 인식 상태 갱신
+			    if (studentSolution == null) {
+			
+			        question.setSolutionStatus("BLANK");
+			
+			    } else {
+			
+			        question.setSolutionStatus("RECOGNIZED");
+			    }
+			
+			
+			    // 기존 풀이 인식 실패 원인 초기화
+			    question.setSolutionFailureType(null);
+			
+			} else {
+			
+			    // 국어 및 영어는 풀이 과정 제외
+			    question.setStudentSolution(null);
+			
+			    question.setSolutionStatus(null);
+			
+			    question.setSolutionFailureType(null);
+			}
 
-            } else {
-
-                // 국어 및 영어는 풀이 과정 제외
-                question.setStudentSolution(null);
-            }
         }
 
 
@@ -217,11 +285,33 @@ public class RecognitionUpdateServiceImpl
                 );
 
 
-        // ========================================
-        // 5. 수정된 문항 반환
-        // ========================================
 
-        return updatedQuestion.toDto();
+	     // ========================================
+	     // 5. 수정된 문항 반환
+	     // ========================================
+	
+	     SubmittedQuestionDto response =
+	             updatedQuestion.toDto();
+	
+	
+	     // AI 재검사 가능 여부 계산
+	     response.setCanRetryRecognition(
+	
+	         RecognitionRetryPolicy.canRetry(
+	
+	             submission,
+	
+	             response,
+	
+	             "SUCCESS"
+	
+	         )
+	
+	     );
+	
+	
+	     return response;
+
     }
 
 
@@ -293,40 +383,38 @@ public class RecognitionUpdateServiceImpl
 	}
 
 
-    // ========================================
-    // 8. 인식 상태 검증
-    // ========================================
+	 // ========================================
+	 // 8. 인식 상태 검증
+	 // ========================================
+	
+	 private void validateRecognitionStatus(
+	     ProblemSubmission submission
+	 ) {
+	
+	     // IMAGE / PDF / TEXT 공통 인식 작업 조회
+	 RecognitionJob job =
+	         recognitionJobRepository
+	             .findTopBySubmissionIdOrderByJobIdDesc(
+	                 submission.getSubmissionId()
+	             )
+	             .orElseThrow(() ->
+	                 new ResponseStatusException(
+	                     HttpStatus.NOT_FOUND,
+	                     "인식 작업이 존재하지 않습니다."
+	                 )
+	             );
+	
+	
+	 // 인식 완료 여부 확인
+	 if (!"SUCCESS".equals(job.getStatus())) {
+	
+		 throw new ResponseStatusException(
+		     HttpStatus.CONFLICT,
+		     "문제 인식이 완료되지 않았습니다."
+		         );
+		     }
+	 }
 
-    private void validateRecognitionStatus(
-        ProblemSubmission submission
-    ) {
-
-        // 직접 입력은 OCR 작업 없음
-        if ("TEXT".equals(submission.getInputType())) {
-
-            return;
-        }
-
-        RecognitionJob job =
-                recognitionJobRepository
-                    .findTopBySubmissionIdOrderByJobIdDesc(
-                        submission.getSubmissionId()
-                    )
-                    .orElseThrow(() ->
-                        new ResponseStatusException(
-                            HttpStatus.NOT_FOUND,
-                            "인식 작업이 존재하지 않습니다."
-                        )
-                    );
-
-        if (!"SUCCESS".equals(job.getStatus())) {
-
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "문제 인식이 완료되지 않았습니다."
-            );
-        }
-    }
 
 
     // ========================================
