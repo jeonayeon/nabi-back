@@ -44,7 +44,7 @@ public class WrongNoteQueryServiceImpl
     private static final String STATUS_RESOLVED = "RESOLVED";
 
     // 재풀이 기능 구현 전까지 false 유지
-    private static final boolean RETRY_ENABLED = false;
+    private static final boolean RETRY_ENABLED = true;
 
     // ========================================
     // 1. 오답노트 목록 조회
@@ -364,12 +364,19 @@ public class WrongNoteQueryServiceImpl
     // ========================================
     // 11. 재풀이 가능 여부
     // ========================================
-    private boolean canRetry(WrongNote note) {
+	 private boolean canRetry(WrongNote note) {
 
-        return RETRY_ENABLED
-                && STATUS_ACTIVE.equals(note.getStatus())
-                && getRetryCount(note) < MAX_RETRY_COUNT;
-    }
+	    return RETRY_ENABLED
+            && note.getGradingResult() != null
+            && "SUCCESS".equals(
+                    note.getGradingResult().getStatus()
+            )
+            && Boolean.FALSE.equals(
+                    note.getGradingResult().getIsCorrect()
+            )
+            && STATUS_ACTIVE.equals(note.getStatus())
+            && getRetryCount(note) < MAX_RETRY_COUNT;
+	}
 
     // ========================================
     // 12. 오답노트 제목 생성
