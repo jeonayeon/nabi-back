@@ -76,3 +76,15 @@ public class GoalController {
 	}
 	
 }
+
+// dto가 string이라 JSON 배열을 글자로 감싸서 보내야함 → 그래서 \" 가 붙음
+// 프론트 - JSON.stringify(배열)로 만들면 됨
+/*
+{
+  "tracks": "[\"GYOGWA\",\"JONGHAP\"]",
+  "fields": "[\"NATURAL\",\"ENGINEERING\"]",
+  "univ": "[{\"univ\":\"한양대학교\",\"major\":\"컴퓨터소프트웨어학부\"},{\"univ\":null,\"major\":\"데이터사이언스학과\"}]"
+}
+*/
+
+
