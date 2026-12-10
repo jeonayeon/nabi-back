@@ -37,7 +37,7 @@ public class NaesinPlanController {
 			return ResponseEntity.ok(planService.week(principalDetails.getMember().getMemberId(), type, date));
 		} catch (Exception e) {
 			e.printStackTrace();
-			return ResponseEntity.badRequest().build();
+			return ResponseEntity.badRequest().build(); 
 		}
 	}
 	
