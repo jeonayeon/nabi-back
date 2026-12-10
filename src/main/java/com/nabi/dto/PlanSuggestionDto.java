@@ -27,6 +27,8 @@ public class PlanSuggestionDto {
 	private String steps;
 	private String status;
 	private LocalDateTime createdAt;
+	private String concept;
+	private LocalDateTime conceptCreatedAt;
 
 	public PlanSuggestion toEntity() {
 		return PlanSuggestion.builder()
@@ -41,6 +43,8 @@ public class PlanSuggestionDto {
 				.steps(steps)
 				.status(status)
 				.createdAt(createdAt)
+				.concept(concept)
+				.conceptCreatedAt(conceptCreatedAt)
 				.build();
 	}
 }

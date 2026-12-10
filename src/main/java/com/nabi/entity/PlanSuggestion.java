@@ -72,6 +72,14 @@ public class PlanSuggestion {
 	@Column(name = "created_at", nullable = false)
 	private LocalDateTime createdAt;
 
+	// 개념 화면(/study/concept) 내용. 처음 열 때 AI로 만들어 저장한다 (한 줄 설명, 핵심 3줄, 함정, 추천 질문 칩)
+	@Column(name = "concept", columnDefinition = "JSON")
+	private String concept;
+
+	// concept를 만든 시각. null이면 아직 만들지 않은 것
+	@Column(name = "concept_created_at")
+	private LocalDateTime conceptCreatedAt;
+
 	// DB 기본값(DEFAULT)과 같은 값을 저장 직전에 채움. 비워 둔 채 저장해도 NOT NULL 오류가 나지 않음
 	@PrePersist
 	public void prePersist() {
@@ -91,6 +99,8 @@ public class PlanSuggestion {
 				.steps(steps)
 				.status(status)
 				.createdAt(createdAt)
+				.concept(concept)
+				.conceptCreatedAt(conceptCreatedAt)
 				.build();
 	}
 }

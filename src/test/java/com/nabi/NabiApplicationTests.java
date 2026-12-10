@@ -7,7 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import com.nabi.repository.PlanRepository;
-import com.nabi.service.PlanMakeService;
+import com.nabi.service.plan.PlanMakeService;
 import com.nabi.util.PythonClient;
 
 @SpringBootTest

@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
-import com.nabi.service.PlanMakeService;
-import com.nabi.service.PlanService;
+import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanService;
 
 /**
  * 정시 플랜: 조회(week, isActive, pastPlan)와 만들기(make ~ confirm)
@@ -186,6 +186,36 @@ public class JeongsiPlanController {
 			@RequestParam("studyId") Long studyId) {
 		try {
 			return ResponseEntity.ok(planService.todoDetail(principalDetails.getMember().getMemberId(), studyId, PLAN_TYPE));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	/** 할 일 직접 추가: 본문 {subject, kind, title, studyDate, estMinutes, memo}. 진행 중 플랜에만. 만든 할 일을 돌려준다 */
+	@PostMapping("/jeongsiPlaner/study/add")
+	public ResponseEntity<Map<String, Object>> addStudy(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planService.addStudy(principalDetails.getMember().getMemberId(), body, PLAN_TYPE));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	/** 할 일 메모 저장: 본문 {studyId, memo}. 진행 중 플랜의 할 일만. 저장한 메모(비우면 null)를 돌려준다 */
+	@PostMapping("/jeongsiPlaner/study/memo")
+	public ResponseEntity<Map<String, Object>> saveMemo(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		try {
+			Long studyId = Long.valueOf(String.valueOf(body.get("studyId")));
+			String memo = body.get("memo") == null ? null : String.valueOf(body.get("memo"));
+			String saved = planService.saveMemo(principalDetails.getMember().getMemberId(), studyId, memo, PLAN_TYPE);
+			Map<String, Object> result = new java.util.HashMap<>();
+			result.put("studyId", studyId);
+			result.put("memo", saved);
+			return ResponseEntity.ok(result);
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

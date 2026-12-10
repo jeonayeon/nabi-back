@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
-import com.nabi.service.PlanMakeService;
-import com.nabi.service.PlanService;
+import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanService;
 
 @RestController
 public class NaesinPlanController {
@@ -174,7 +174,6 @@ public class NaesinPlanController {
 		}
 	}
 
-	/** 할 일 상세: ?studyId=. 로그인한 사람의 할 일만, 끝난 플랜도 볼 수 있다 */
 	@GetMapping("/naesinPlaner/study/detail")
 	public ResponseEntity<Map<String, Object>> todoDetail(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId) {
@@ -185,5 +184,34 @@ public class NaesinPlanController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+
+	@PostMapping("/naesinPlaner/study/add")
+	public ResponseEntity<Map<String, Object>> addStudy(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planService.addStudy(principalDetails.getMember().getMemberId(), body, "NAESIN"));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	@PostMapping("/naesinPlaner/study/memo")
+	public ResponseEntity<Map<String, Object>> saveMemo(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		try {
+			Long studyId = Long.valueOf(String.valueOf(body.get("studyId")));
+			String memo = body.get("memo") == null ? null : String.valueOf(body.get("memo"));
+			String saved = planService.saveMemo(principalDetails.getMember().getMemberId(), studyId, memo, "NAESIN");
+			Map<String, Object> result = new java.util.HashMap<>();
+			result.put("studyId", studyId);
+			result.put("memo", saved);
+			return ResponseEntity.ok(result);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
 
 }

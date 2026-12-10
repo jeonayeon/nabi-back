@@ -1,0 +1,30 @@
+package com.nabi.service.plan;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 학습 제안 할 일의 예제 문제 풀기 (내신·정시 공통).
+ * 문제 만들기·불러오기 → 제출·채점 → 결과. 개념 카드는 PlanMakeService에 있다.
+ */
+public interface PlanStudyService {
+	// 예제 5문제를 미리 만들어 study_problem에 저장한다(개념 카드가 없으면 같이). 이미 있거나 다른 요청이 만들었으면 false
+	boolean prepareProblems(Long studyId) throws Exception;
+	// 화면용 예제 5문제: 본인 할 일인지 확인하고 저장본을 준다. 없으면 prepareProblems로 만든 뒤 준다. 정답·해설·힌트는 보내지 않는다
+	Map<String, Object> getProblems(Long memberId, Long studyId) throws Exception;
+	// 처음 풀기(FIRST) 제출: 답을 저장하고 채점한 뒤 AI 한 줄 진단을 붙여 결과를 준다. 이미 제출했으면 저장된 결과를 준다
+	// answers: [{studyProblemId, choice}] — choice는 0부터, null이면 모르겠어요, 목록에 없는 문제는 안 푼 것
+	Map<String, Object> submit(Long memberId, Long studyId, List<Map<String, Object>> answers, Integer elapsedSec) throws Exception;
+	// 결과 화면: 마지막으로 제출한 처음 풀기의 점수·문제별 결과·진단. 제출 전이면 submitted=false
+	Map<String, Object> getResult(Long memberId, Long studyId) throws Exception;
+	// 다시 풀기 화면: 마지막으로 제출한 시도에서 틀린(모르겠어요·안 풂 포함) 문제와 힌트 3단계. 정답은 보내지 않는다
+	Map<String, Object> getRetry(Long memberId, Long studyId) throws Exception;
+	// 다시 풀기 제출(RETRY 시도로 저장): 맞았는지와 고른 답의 실수만 알려 준다. 정답은 해설 보기에서
+	// answers: [{studyProblemId, choice}] (choice null = 모르겠어요, 없는 문제는 안 풂), hintLevels: {studyProblemId: 0~3}
+	Map<String, Object> submitRetry(Long memberId, Long studyId, List<Map<String, Object>> answers,
+			Map<String, Object> hintLevels, Integer elapsedSec) throws Exception;
+	// 문제 화면에서 AI에게 묻기. reveal false면 정답은 알려 주지 않고 푸는 방향만, true(해설을 연 뒤)면 정답과 까닭까지. 저장하지 않는다
+	Map<String, Object> askProblem(Long memberId, Long studyId, Long studyProblemId, String question, Integer pick, boolean reveal) throws Exception;
+	// 해설 화면: 문제마다 정답·풀이와 처음 답·마지막 답. 정답은 화면이 [해설 보기]를 누른 뒤에 보여 준다
+	Map<String, Object> getReview(Long memberId, Long studyId) throws Exception;
+}
