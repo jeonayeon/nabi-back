@@ -27,6 +27,9 @@ public class ReportDto {
 	private Long answeredBy;
 	private LocalDateTime answeredAt;
 	private LocalDateTime createdAt;
+	
+	// 추가
+	private String memberName;
 
 	public Report toEntity() {
 		return Report.builder()

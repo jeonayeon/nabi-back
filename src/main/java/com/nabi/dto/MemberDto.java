@@ -39,6 +39,10 @@ public class MemberDto {
 	private String providerId;
 	private String fcmToken;
 	private String notificationSettings;
+	
+	// 추가
+	private String schoolName;
+	private String membership;
 
 	
 	public Member toEntity() {

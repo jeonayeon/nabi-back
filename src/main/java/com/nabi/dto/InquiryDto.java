@@ -27,6 +27,9 @@ public class InquiryDto {
 	private LocalDateTime answeredAt;
 	private LocalDateTime createdAt;
 	private String filePath;
+	
+	// 추가
+	private String memberName;
 
 	public Inquiry toEntity() {
 		return Inquiry.builder()
