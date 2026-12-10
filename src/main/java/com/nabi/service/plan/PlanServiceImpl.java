@@ -1,4 +1,4 @@
-package com.nabi.service;
+package com.nabi.service.plan;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -316,6 +316,8 @@ public class PlanServiceImpl implements PlanService {
 				.studyDate(studyDate)
 				.estMinutes(minutes)
 				.memo(memo)
+				.reason("직접 추가한 할 일이에요. 하려는 이유나 목표를 메모에 적어 두면 나중에 돌아볼 때 도움이 돼요.")
+				.reasonTags("[\"직접 추가\"]")
 				.build());
 		saved.setStudyGroupId(saved.getStudyId());   // 같은 트랜잭션이라 변경 감지로 저장됨
 

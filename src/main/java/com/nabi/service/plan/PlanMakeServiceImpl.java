@@ -1,9 +1,10 @@
-package com.nabi.service;
+package com.nabi.service.plan;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -21,7 +22,12 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -65,6 +71,19 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	@Autowired
 	private StudyRepository studyRepository;
  
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	@PersistenceContext
+	private EntityManager em;
+
+	// 요청 하나 동안 같은 영속성 컨텍스트를 쓰므로(open-in-view), 다른 요청이 저장한 개념 카드는 DB에서 다시 읽어야 보인다
+	private PlanSuggestion freshSuggest(Study study) {
+		PlanSuggestion ps = study.getSourceSuggest();
+		em.refresh(ps);
+		return ps;
+	}
+
 	private static final ObjectMapper OM = new ObjectMapper();
  
 	private static String json(Object o) throws Exception {
@@ -74,6 +93,183 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	@Override
 	public List<Map<String, Object>> getExamList(Long id, String planType) throws Exception {
 		return planQueryRepository.findExamSubjectScheduleList(id, checkPlanType(planType));
+	}
+
+	private static final String SUGGEST_TITLE_TAIL = " 개념 + 점검";   // 제안 제목은 "{topic} 개념 + 점검"으로 만든다
+	private static final Map<String, String> SUGGEST_TYPE_NAME = Map.of("SCOPE", "범위 제안");
+
+	@Override
+	public Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception {
+		long t0 = System.currentTimeMillis();
+		TransactionTemplate tx = new TransactionTemplate(transactionManager);
+		tx.execute(s -> suggestStudyOf(memberId, studyId));        // 본인 할 일인지 먼저 확인
+		boolean created = ensureConcept(studyId);                 // 처음 열 때만 AI로 만든다
+		Map<String, Object> out = tx.execute(s -> {
+			try {
+				return conceptView(suggestStudyOf(memberId, studyId), created);
+			} catch (RuntimeException e) {
+				throw e;
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		System.out.println("[concept] study " + studyId + (created ? " 생성" : " 저장본") + " 전체 "
+				+ (System.currentTimeMillis() - t0) + "ms");
+		return out;
+	}
+
+	// 개념 화면용 응답 (트랜잭션 안에서 부른다)
+	private Map<String, Object> conceptView(Study study, boolean created) throws Exception {
+		Long studyId = study.getStudyId();
+		String planType = study.getPlan().getPlanType();          // 내신·정시는 할 일의 플랜에서 읽는다
+		PlanSuggestion ps = freshSuggest(study);
+		String code = study.getSubjectPlan().getSubjectCode().getSubjectCode();
+
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("studyId", studyId);
+		out.put("planType", planType);                           // 화면이 테마와 뒤로 가기 주소를 고른다
+		out.put("suggestId", ps.getSuggestId());
+		out.put("subject", code);
+		out.put("area", areaName(code, planType));
+		out.put("title", study.getTitle());
+		out.put("studyDate", study.getStudyDate());
+		out.put("reason", study.getReason());
+		Map<String, Object> cardOut = OM.readValue(ps.getConcept(), Map.class);
+		cardOut.remove("plan");                                   // 문제 설계는 화면에 안 보낸다
+		out.put("concept", cardOut);
+		out.put("created", created);
+		return out;
+	}
+
+	@Override
+	public boolean prepareConcept(Long studyId) throws Exception {
+		return ensureConcept(studyId);
+	}
+
+	// 같은 할 일의 개념 카드를 동시에 두 번 만들지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침)
+	private static final Map<Long, CompletableFuture<Void>> CONCEPT_GENERATING = new ConcurrentHashMap<>();
+
+	// 개념 카드가 없으면 AI로 만들어 plan_suggestion.concept에 저장한다. 새로 만들었으면 true
+	// 트랜잭션 밖에서 부른다: AI 호출(약 10초) 동안 DB 연결을 잡지 않고, 저장은 짧게 바로 커밋해 기다리던 요청이 읽게 한다
+	private boolean ensureConcept(Long studyId) throws Exception {
+		TransactionTemplate tx = new TransactionTemplate(transactionManager);
+		Map<String, Object> py = tx.execute(s -> {
+			Study study = suggestStudy(studyId);
+			PlanSuggestion ps = freshSuggest(study);
+			if (ps.getConceptCreatedAt() != null) return null;
+			String planType = study.getPlan().getPlanType();
+			String code = study.getSubjectPlan().getSubjectCode().getSubjectCode();
+			Member m = study.getPlan().getMember();
+			Map<String, Object> body = new HashMap<>();
+			body.put("grade", gradeText(m.getSchoolLevel(), m.getGrade()));
+			body.put("subject", code);
+			body.put("topic", topicOf(ps));
+			body.put("area", areaName(code, planType));
+			body.put("planType", planType);
+			body.put("suggestType", SUGGEST_TYPE_NAME.getOrDefault(ps.getOriginType(), "범위 제안"));
+			body.put("reason", ps.getReason());
+			body.put("trapNames", null);                          // 범위 제안은 틀린 문제가 없어 AI가 정한다
+			body.put("hasPassage", !"MATH".equals(code));
+			return body;
+		});
+		if (py == null) return false;
+		CompletableFuture<Void> mine = new CompletableFuture<>();
+		CompletableFuture<Void> running = CONCEPT_GENERATING.putIfAbsent(studyId, mine);
+		if (running != null) {                                    // 다른 요청이 만드는 중: 끝날 때까지 기다린다
+			running.get(2, TimeUnit.MINUTES);
+			return false;
+		}
+		try {
+			long t1 = System.currentTimeMillis();
+			Map<String, Object> res = pythonClient.post("/concept", py);
+			String card = json(res.get("concept"));
+			tx.executeWithoutResult(s -> {
+				PlanSuggestion ps = freshSuggest(suggestStudy(studyId));
+				if (ps.getConceptCreatedAt() != null) return;      // 그사이 다른 곳에서 저장했으면 덮어쓰지 않는다
+				ps.setConcept(card);
+				ps.setConceptCreatedAt(java.time.LocalDateTime.now());
+				planSuggestionRepository.save(ps);
+			});
+			System.out.println("[concept] study " + studyId + " 생성 python " + (System.currentTimeMillis() - t1)
+					+ "ms, usage " + res.get("usage"));
+			mine.complete(null);
+			return true;
+		} catch (Exception e) {
+			mine.completeExceptionally(e);
+			throw e;
+		} finally {
+			CONCEPT_GENERATING.remove(studyId);
+		}
+	}
+
+	// 제안 제목 "{topic} 개념 + 점검"에서 topic만
+	static String topicOf(PlanSuggestion ps) {
+		return ps.getTitle().endsWith(SUGGEST_TITLE_TAIL)
+				? ps.getTitle().substring(0, ps.getTitle().length() - SUGGEST_TITLE_TAIL.length()).trim()
+				: ps.getTitle();
+	}
+
+	// 화면·프롬프트에 쓰는 영역 이름: 수학 · 시험 범위 / 수학 · 약점
+	static String areaName(String code, String planType) {
+		return SUBJECT_NAME.get(code) + " · " + ("NAESIN".equals(planType) ? "시험 범위" : "약점");
+	}
+
+	// 로그인한 학생의 학습 제안 할 일만 돌려준다 (내신·정시 모두)
+	private Study suggestStudyOf(Long memberId, Long studyId) {
+		Study study = suggestStudy(studyId);
+		if (!study.getPlan().getMember().getMemberId().equals(memberId)) {
+			throw new IllegalArgumentException("볼 수 없는 할 일입니다: " + studyId);
+		}
+		return study;
+	}
+
+	// 학습 제안 할 일인지만 본다 (미리 만들기처럼 학생 요청이 없을 때)
+	private Study suggestStudy(Long studyId) {
+		Study study = studyRepository.findById(studyId)
+				.orElseThrow(() -> new IllegalArgumentException("할 일이 없습니다: " + studyId));
+		if (!"SUGGEST".equals(study.getCategory()) || study.getSourceSuggest() == null) {
+			throw new IllegalArgumentException("학습 제안 할 일이 아닙니다: " + studyId);
+		}
+		return study;
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Object> askConcept(Long memberId, Long studyId, String question) throws Exception {
+		long t0 = System.currentTimeMillis();
+		String q = question == null ? "" : question.trim();
+		if (q.isEmpty() || q.length() > 200) throw new IllegalArgumentException("질문은 1~200자로 써 주세요");
+		Study study = suggestStudyOf(memberId, studyId);
+		PlanSuggestion ps = study.getSourceSuggest();
+		if (ps.getConceptCreatedAt() == null) throw new IllegalArgumentException("개념 카드가 아직 없습니다: " + studyId);
+
+		// 개념 카드에서 답에 필요한 칸만 넘긴다 (예시·질문 칩은 빼고)
+		Map<String, Object> card = OM.readValue(ps.getConcept(), Map.class);
+		Map<String, Object> brief = new LinkedHashMap<>();
+		for (String k : List.of("title", "lead", "body", "steps", "traps")) brief.put(k, card.get(k));
+
+		Member m = study.getPlan().getMember();
+		Map<String, Object> py = new HashMap<>();
+		py.put("grade", gradeText(m.getSchoolLevel(), m.getGrade()));
+		py.put("scope", "CONCEPT");
+		py.put("revealAnswer", false);
+		py.put("conceptBrief", brief);
+		py.put("question", q);
+		Map<String, Object> res = pythonClient.post("/studyAsk", py);
+
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("kind", res.get("kind"));
+		out.put("answer", res.get("answer"));
+		out.put("fallback", res.get("fallback"));
+		System.out.println("[concept-ask] study " + studyId + " " + res.get("kind") + " "
+				+ (System.currentTimeMillis() - t0) + "ms");
+		return out;
+	}
+
+	// 아직 형식은 미정 팀원이 어떻게 넣을지 보고 변경
+	static String gradeText(String schoolLevel, Integer grade) {
+		String level = "MIDDLE".equals(schoolLevel) ? "중" : "고";
+		return level + (grade == null ? 1 : grade);
 	}
 
 	@Override
@@ -1879,7 +2075,5 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			out.put("suggestCount", sgBySeed.size());
 			return out;
 		}
-
-		
 
 }

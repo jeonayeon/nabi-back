@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
-import com.nabi.service.PlanMakeService;
-import com.nabi.service.PlanService;
+import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanService;
 
 /**
  * 정시 플랜: 조회(week, isActive, pastPlan)와 만들기(make ~ confirm)

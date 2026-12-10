@@ -1,4 +1,4 @@
-package com.nabi.service;
+package com.nabi.service.plan;
 
 import java.util.List;
 import java.util.Map;
@@ -20,6 +20,14 @@ public interface PlanMakeService {
 	Map<String, Object> draft(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> allocateSlots(Map<String, Object> body) throws Exception;
 	Map<String, Object> confirm(Map<String, Object> req, Long memberId, String planType) throws Exception;
+	// 제안 할 일(studyId)의 개념 카드: 저장된 게 있으면 그대로, 없으면 AI로 만들어 제안에 저장한다
+	// 내신·정시 공통: 플랜 종류는 할 일(study)의 플랜에서 읽는다
+	Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception;
+	// 개념 화면에서 직접 쓴 질문에 답한다. 저장하지 않는다
+	Map<String, Object> askConcept(Long memberId, Long studyId, String question) throws Exception;
+	// 개념 카드를 미리 만든다(학생 요청 없이: 확정 시점·배치 등). 이미 있으면 false
+	boolean prepareConcept(Long studyId) throws Exception;
+	// 예제 문제 만들기·불러오기·제출·결과는 PlanStudyService로 옮겼다
 
 	// 기존 시그니처: 내신(NAESIN)으로 처리한다
 	default List<Map<String, Object>> getExamList(Long id) throws Exception { return getExamList(id, "NAESIN"); }

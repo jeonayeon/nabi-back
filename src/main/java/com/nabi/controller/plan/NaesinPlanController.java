@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
-import com.nabi.service.PlanMakeService;
-import com.nabi.service.PlanService;
+import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanService;
 
 @RestController
 public class NaesinPlanController {
@@ -174,7 +174,6 @@ public class NaesinPlanController {
 		}
 	}
 
-	/** 할 일 상세: ?studyId=. 로그인한 사람의 할 일만, 끝난 플랜도 볼 수 있다 */
 	@GetMapping("/naesinPlaner/study/detail")
 	public ResponseEntity<Map<String, Object>> todoDetail(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId) {
@@ -186,7 +185,6 @@ public class NaesinPlanController {
 		}
 	}
 
-	/** 할 일 직접 추가: 본문 {subject, kind, title, studyDate, estMinutes, memo}. 진행 중 플랜에만. 만든 할 일을 돌려준다 */
 	@PostMapping("/naesinPlaner/study/add")
 	public ResponseEntity<Map<String, Object>> addStudy(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestBody Map<String, Object> body) {
@@ -198,7 +196,6 @@ public class NaesinPlanController {
 		}
 	}
 
-	/** 할 일 메모 저장: 본문 {studyId, memo}. 진행 중 플랜의 할 일만. 저장한 메모(비우면 null)를 돌려준다 */
 	@PostMapping("/naesinPlaner/study/memo")
 	public ResponseEntity<Map<String, Object>> saveMemo(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestBody Map<String, Object> body) {
@@ -215,5 +212,6 @@ public class NaesinPlanController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+
 
 }

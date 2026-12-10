@@ -1,4 +1,4 @@
-package com.nabi.service;
+package com.nabi.service.plan;
 
 import java.time.LocalDate;
 import java.util.List;

@@ -1,0 +1,53 @@
+package com.nabi.controller.plan;
+
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.plan.PlanMakeService;
+
+/**
+ * 내신·정시 공통 플래너 API.
+ * 플랜 종류는 요청으로 받지 않고 할 일(study)의 플랜에서 읽는다.
+ */
+@RestController
+public class PlanController {
+
+	@Autowired
+	private PlanMakeService planMakeService;
+
+	//ai제안 개념 만들기: 저장된 카드가 있으면 그대로, 없으면 AI로 만들어 저장한다. 응답의 planType으로 화면 테마를 고른다
+	@PostMapping("/plan/study/concept")
+	public ResponseEntity<Map<String, Object>> makeConcept(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId) {
+		try {
+			return ResponseEntity.ok(planMakeService.makeConcept(principalDetails.getMember().getMemberId(), studyId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	// 예제 문제 API(만들기·불러오기, 제출·채점·결과)는 PlanStudyController에 있다
+
+	//ai제안 개념 화면에서 직접 쓴 질문에 답하기 (body: {"question": "..."})
+	@PostMapping("/plan/study/concept/ask")
+	public ResponseEntity<Map<String, Object>> askConcept(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId, @RequestBody Map<String, Object> body) {
+		try {
+			Object q = body.get("question");
+			return ResponseEntity.ok(planMakeService.askConcept(principalDetails.getMember().getMemberId(), studyId,
+					q == null ? null : String.valueOf(q)));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+}
