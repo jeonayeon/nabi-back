@@ -294,6 +294,14 @@ public class GradingQueryServiceImpl implements GradingQueryService {
         boolean resolved =
                 wrongNote != null
                 && "RESOLVED".equals(wrongNote.getStatus());
+        
+        // 3-9-1. 재풀이 가능 여부 확인
+        boolean canRetry =
+                incorrect
+                && wrongNote != null
+                && !resolved
+                && "ACTIVE".equals(wrongNote.getStatus())
+                && retryCount < MAX_RETRY_COUNT;
 
         // 3-10. 학생 공개용 DTO 생성
         return GradingQueryQuestionDto.builder()
@@ -355,8 +363,8 @@ public class GradingQueryServiceImpl implements GradingQueryService {
                                 : wrongNote.getErrorAnalysis()
                 )
 
-                // 재풀이 API 구현 전까지 비활성화
-                .canRetry(false)
+                // 재풀이 가능 여부
+                .canRetry(canRetry)
 
                 // 실제 재풀이 횟수 반환
                 .retryCount(retryCount)
