@@ -14,5 +14,9 @@ public interface PlanRepository extends JpaRepository<Plan, Long> {
 	
 	@Query("select p from Plan p where p.member.memberId = :memberId and p.status = 'ACTIVE' and planType = 'NAESIN'")
     Optional<Plan> selectNaesinActivePlan(@Param("memberId") Long memberId);
+
+	// 종류(NAESIN, JEONGSI)별 진행 중 플랜
+	@Query("select p from Plan p where p.member.memberId = :memberId and p.status = 'ACTIVE' and planType = :planType")
+	Optional<Plan> selectActivePlan(@Param("memberId") Long memberId, @Param("planType") String planType);
 	List<Plan> findByMember_MemberIdAndPlanTypeAndStatusNotOrderByStartDateDesc(Long memberId, String planType, String status);
 }

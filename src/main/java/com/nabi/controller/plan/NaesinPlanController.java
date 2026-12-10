@@ -1,12 +1,14 @@
 package com.nabi.controller.plan;
 
-import java.util.HashMap;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -15,14 +17,80 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.PlanMakeService;
+import com.nabi.service.PlanService;
 
 @RestController
-public class PlanMakeController {
+public class NaesinPlanController {
+	
+	@Autowired
+	private PlanService planService;
 	
 	@Autowired
 	private PlanMakeService planMakeService;
 	
-	@PostMapping("/naesinPlaner/make")
+	@GetMapping("/naesinPlaner/week")
+	public ResponseEntity<Map<String, Object>> week(
+			@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("type") String type,
+			@RequestParam("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+		try {
+			return ResponseEntity.ok(planService.week(principalDetails.getMember().getMemberId(), type, date));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build(); 
+		}
+	}
+	
+	@GetMapping("/naesinPlaner/isActive")
+	public ResponseEntity<Boolean> isActive(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("type") String type) {
+		try {
+			boolean active = planService.isActive(principalDetails.getMember().getMemberId(), type);
+			return ResponseEntity.ok(active);
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@GetMapping("/naesinPlaner/pastPlan")
+	public ResponseEntity<List<Map<String, Object>>> pastPlan(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("type") String type) {
+		try {
+			return ResponseEntity.ok(planService.pastPlan(principalDetails.getMember().getMemberId(), type));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/naesinPlaner/end")
+	public ResponseEntity<Long> end (@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("planId") Long planId,
+			@RequestParam("type") String type) {
+		System.out.println("end"+planId+" "+type);
+		try {
+			return ResponseEntity.ok(planService.planEnd(principalDetails.getMember().getMemberId(), planId, type));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	/** 할 일 체크/해제: ?studyId=&checked=true|false. 로그인한 사람의 진행 중 플랜 할 일만 바뀐다 */
+	@PostMapping("/naesinPlaner/check")
+	public ResponseEntity<Long> check(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId,
+			@RequestParam("checked") boolean checked) {
+		try {
+			return ResponseEntity.ok(planService.check(principalDetails.getMember().getMemberId(), studyId, checked, "NAESIN"));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@GetMapping("/naesinPlaner/make")
 	public ResponseEntity<List<Map<String, Object>>> naesinPlanerMake (@AuthenticationPrincipal PrincipalDetails princpalDetails) {
 		try {
 			return ResponseEntity.ok(planMakeService.getExamList(princpalDetails.getMember().getMemberId()));
@@ -100,6 +168,18 @@ public class PlanMakeController {
 	public ResponseEntity<Map<String, Object>> confirm(@RequestBody Map<String, Object> req, @AuthenticationPrincipal PrincipalDetails principalDetails) {
 		try {
 			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId()));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	/** 할 일 상세: ?studyId=. 로그인한 사람의 할 일만, 끝난 플랜도 볼 수 있다 */
+	@GetMapping("/naesinPlaner/study/detail")
+	public ResponseEntity<Map<String, Object>> todoDetail(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId) {
+		try {
+			return ResponseEntity.ok(planService.todoDetail(principalDetails.getMember().getMemberId(), studyId, "NAESIN"));
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
