@@ -49,6 +49,13 @@ public class ProblemSubmission {
 
 	@Column(name = "input_type", length = 20, nullable = false)
 	private String inputType;
+	
+	// 직접 입력한 문제 및 학생 답안 원본
+	@Column(
+	    name = "original_text",
+	    columnDefinition = "LONGTEXT"
+	)
+	private String originalText;
 
 	@Column(name = "learning_type", length = 20, nullable = false)
 	private String learningType;
