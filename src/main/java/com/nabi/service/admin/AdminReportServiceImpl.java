@@ -29,7 +29,9 @@ public class AdminReportServiceImpl implements AdminReportService {
 	// 1. 
 	@Override
 	public List<ReportDto> reportList(int page) throws Exception {
-	    Pageable pageable = PageRequest.of(page - 1, PAGE_SIZE, Sort.by("createdAt").descending());
+	    
+		Pageable pageable = PageRequest.of(page - 1, PAGE_SIZE, Sort.by("createdAt").descending());
+		
 		List<Report> reportList = reportRepository.findAll(pageable).getContent();
 		
 		return reportList.stream()

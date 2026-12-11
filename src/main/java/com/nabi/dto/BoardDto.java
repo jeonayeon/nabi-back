@@ -1,5 +1,6 @@
 package com.nabi.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import com.nabi.entity.Board;
@@ -27,6 +28,10 @@ public class BoardDto {
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
 	private String filePath;
+	
+	// 추가
+	private LocalDate startDate;
+	private LocalDate endDate;
 
 	public Board toEntity() {
 		return Board.builder()
@@ -42,6 +47,8 @@ public class BoardDto {
 				.createdAt(createdAt)
 				.updatedAt(updatedAt)
 				.filePath(filePath)
+				.startDate(startDate)
+				.endDate(endDate)
 				.build();
 	}
 }

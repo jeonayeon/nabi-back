@@ -1,5 +1,6 @@
 package com.nabi.entity;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import javax.persistence.Column;
@@ -83,6 +84,16 @@ public class Board {
 		if (isPublic == null) isPublic = true;
 		if (isPinned == null) isPinned = false;
 	}
+	
+	// 추가
+	@Column(name = "start_date")
+	private LocalDate startDate;
+	
+	@Column(name = "end_date")
+	private LocalDate endDate;
+	
+	
+	
 
 	public BoardDto toDto() {
 		return BoardDto.builder()
@@ -98,6 +109,8 @@ public class Board {
 				.createdAt(createdAt)
 				.updatedAt(updatedAt)
 				.filePath(filePath)
+				.startDate(startDate)
+				.endDate(endDate)
 				.build();
 	}
 }

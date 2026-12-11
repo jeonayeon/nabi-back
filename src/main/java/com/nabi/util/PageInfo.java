@@ -5,6 +5,7 @@ public class PageInfo {
 	private Integer allPage;
 	private Integer startPage;
 	private Integer endPage;
+	private Long totalCount;
 	
 	public PageInfo() {}
 	
@@ -44,6 +45,14 @@ public class PageInfo {
 		this.endPage = endPage;
 	}
 
+	public Long getTotalCount() {
+		return totalCount;
+	}
+
+	public void setTotalCount(Long totalCount) {
+		this.totalCount = totalCount;
+	}
+
 	@Override
 	public String toString() {
 		return "PageInfo [curPage=" + curPage + ", allPage=" + allPage + ", startPage=" + startPage + ", endPage="
@@ -65,6 +74,7 @@ public class PageInfo {
 	    info.setAllPage(allPage);
 	    info.setStartPage(startPage);
 	    info.setEndPage(endPage);
+        info.setTotalCount(totalCount);  
 	    return info;
 	}
 }
