@@ -27,4 +27,7 @@ public interface PlanStudyService {
 	Map<String, Object> askProblem(Long memberId, Long studyId, Long studyProblemId, String question, Integer pick, boolean reveal, Object history) throws Exception;
 	// 해설 화면: 문제마다 정답·풀이와 처음 답·마지막 답. 정답은 화면이 [해설 보기]를 누른 뒤에 보여 준다
 	Map<String, Object> getReview(Long memberId, Long studyId) throws Exception;
+	// 학습 마치기: 처음 풀기에서 맞히지 못한 예제를 오답노트(wrong_note)에 넣는다. 다시 풀어 맞힌 문제는 RESOLVED.
+	// 이미 넣은 문제는 새로 넣지 않고 상태·다시 푼 횟수만 맞춘다. 팀원의 오답노트 저장(WrongNoteSaveService)과는 따로 동작한다
+	Map<String, Object> saveWrongNotes(Long memberId, Long studyId) throws Exception;
 }

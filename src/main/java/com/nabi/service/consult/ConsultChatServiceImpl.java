@@ -22,7 +22,7 @@ import com.nabi.repository.ConsultSummaryRepository;
 
 
 @Service
-@Transactional
+@Transactional(rollbackFor = Exception.class)
 public class ConsultChatServiceImpl implements ConsultChatService {
 
 	@Autowired

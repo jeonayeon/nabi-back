@@ -61,6 +61,10 @@ public class StudyProblem {
 	@Column(name = "category", length = 30)
 	private String category;
 
+	// 학습 단원 (팀원 채점과 같은 분류 방식, 예: "이차방정식 - 인수분해"). 오답노트 unit_name으로 옮긴다
+	@Column(name = "unit_name", length = 200)
+	private String unitName;
+
 	@Column(name = "tip", columnDefinition = "TEXT")
 	private String tip;
 
@@ -92,6 +96,7 @@ public class StudyProblem {
 				.correctChoice(correctChoice)
 				.explanation(explanation)
 				.category(category)
+				.unitName(unitName)
 				.tip(tip)
 				.hint1(hint1)
 				.hint2(hint2)

@@ -117,4 +117,16 @@ public class PlanStudyController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+
+	//학습 마치기: 처음 풀기에서 맞히지 못한 예제를 오답노트에 넣는다 (이미 넣은 문제는 상태만 맞춤) → {"saved":n, "updated":n}
+	@PostMapping("/plan/study/wrongNote")
+	public ResponseEntity<Map<String, Object>> saveWrongNotes(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId) {
+		try {
+			return ResponseEntity.ok(planStudyService.saveWrongNotes(principalDetails.getMember().getMemberId(), studyId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 }

@@ -23,6 +23,7 @@ import com.nabi.dto.wrongnote.WrongNoteListResponseDto;
 
 import com.nabi.entity.GradingResult;
 import com.nabi.entity.ProblemSubmission;
+import com.nabi.entity.StudyAnswer;
 import com.nabi.entity.WrongNote;
 
 import com.nabi.repository.WrongNoteRepository;
@@ -176,7 +177,8 @@ public class WrongNoteQueryServiceImpl
 
         GradingResult result = note.getGradingResult();
 
-        ProblemSubmission submission = getSubmission(note);
+        // [플랜 학습 연계] 학습 오답노트는 채점 결과·제출이 없다
+        ProblemSubmission submission = result == null ? null : getSubmission(note);
 
         JsonNode snapshot = parseSnapshot(note.getQuestionSnapshot());
 
@@ -188,16 +190,17 @@ public class WrongNoteQueryServiceImpl
 
         return WrongNoteListItemDto.builder()
                 .wrongNoteId(note.getWrongNoteId())
-                .gradingResultId(result.getResultId())
-                .submissionId(submission.getSubmissionId())
-                .questionId(result.getQuestion().getQuestionId())
+                .gradingResultId(result == null ? null : result.getResultId())
+                .submissionId(submission == null ? null : submission.getSubmissionId())
+                .questionId(result == null ? null : result.getQuestion().getQuestionId())
 
                 .questionNo(questionNo)
                 .title(buildTitle(questionNo, note.getUnitName()))
                 .questionText(getText(snapshot, "questionText"))
                 .subjectCode(getSubjectCode(note))
                 .unitName(note.getUnitName())
-                .learningType(submission.getLearningType())
+                // [플랜 학습 연계] 학습 오답노트는 스냅샷의 planType(NAESIN/JEONGSI)
+                .learningType(submission == null ? getText(snapshot, "planType") : submission.getLearningType())
 
                 .status(note.getStatus())
 
@@ -222,7 +225,8 @@ public class WrongNoteQueryServiceImpl
 
         GradingResult result = note.getGradingResult();
 
-        ProblemSubmission submission = getSubmission(note);
+        // [플랜 학습 연계] 학습 오답노트는 채점 결과·제출이 없다
+        ProblemSubmission submission = result == null ? null : getSubmission(note);
 
         JsonNode snapshot = parseSnapshot(note.getQuestionSnapshot());
 
@@ -236,9 +240,9 @@ public class WrongNoteQueryServiceImpl
                 .success(true)
 
                 .wrongNoteId(note.getWrongNoteId())
-                .gradingResultId(result.getResultId())
-                .submissionId(submission.getSubmissionId())
-                .questionId(result.getQuestion().getQuestionId())
+                .gradingResultId(result == null ? null : result.getResultId())
+                .submissionId(submission == null ? null : submission.getSubmissionId())
+                .questionId(result == null ? null : result.getQuestion().getQuestionId())
 
                 .questionNo(questionNo)
                 .questionType(getText(snapshot, "questionType"))
@@ -246,7 +250,8 @@ public class WrongNoteQueryServiceImpl
 
                 .subjectCode(getSubjectCode(note))
                 .unitName(note.getUnitName())
-                .learningType(submission.getLearningType())
+                // [플랜 학습 연계] 학습 오답노트는 스냅샷의 planType(NAESIN/JEONGSI)
+                .learningType(submission == null ? getText(snapshot, "planType") : submission.getLearningType())
 
                 .questionText(getText(snapshot, "questionText"))
                 .passage(getText(snapshot, "passage"))
@@ -284,9 +289,23 @@ public class WrongNoteQueryServiceImpl
     private boolean isProblemWrongNote(WrongNote note) {
 
         if (note == null
-                || note.getMember() == null
-                || note.getGradingResult() == null) {
+                || note.getMember() == null) {
             return false;
+        }
+
+        // [플랜 학습 연계] 채점 결과 없이 학습 답(study_answer)으로 이어진 오답노트도 보여 준다.
+        // 학습 답의 할 일 → 플랜 주인이 노트 주인과 같을 때만
+        if (note.getGradingResult() == null) {
+            StudyAnswer answer = note.getStudyAnswer();
+            return answer != null
+                    && answer.getAttempt() != null
+                    && answer.getAttempt().getStudy() != null
+                    && answer.getAttempt().getStudy().getPlan() != null
+                    && answer.getAttempt().getStudy().getPlan().getMember() != null
+                    && Objects.equals(
+                            answer.getAttempt().getStudy().getPlan().getMember().getMemberId(),
+                            note.getMember().getMemberId()
+                    );
         }
 
         GradingResult result = note.getGradingResult();
@@ -365,6 +384,13 @@ public class WrongNoteQueryServiceImpl
     // 11. 재풀이 가능 여부
     // ========================================
 	 private boolean canRetry(WrongNote note) {
+
+	    // [플랜 학습 연계] 채점 결과가 없는 학습 오답노트는 상태와 횟수만 본다
+	    if (note.getGradingResult() == null && note.getStudyAnswer() != null) {
+	        return RETRY_ENABLED
+	                && STATUS_ACTIVE.equals(note.getStatus())
+	                && getRetryCount(note) < MAX_RETRY_COUNT;
+	    }
 
 	    return RETRY_ENABLED
             && note.getGradingResult() != null

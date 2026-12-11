@@ -26,6 +26,7 @@ import com.nabi.entity.Study;
 import com.nabi.entity.StudyAnswer;
 import com.nabi.entity.StudyAttempt;
 import com.nabi.entity.StudyProblem;
+import com.nabi.entity.WrongNote;
 import com.nabi.repository.StudyAnswerRepository;
 import com.nabi.repository.StudyAttemptRepository;
 import com.nabi.repository.StudyProblemRepository;
@@ -242,6 +243,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 						.correctChoice(((Number) q.get("ans")).intValue())
 						.explanation(json(ex))
 						.category(String.valueOf(q.get("trap")))      // 함정 이름 (오답 분석·복습 때 쓴다)
+						.unitName(q.get("unitName") == null ? null : String.valueOf(q.get("unitName")))   // 학습 단원 (오답노트 unit_name)
 						.tip((String) q.get("tip"))
 						.hint1(String.valueOf(hints.get(0)))
 						.hint2(String.valueOf(hints.get(1)))
@@ -684,5 +686,163 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 				throw new IllegalStateException(e);
 			}
 		});
+	}
+
+	// ───────── 오답노트 넣기 (학습 마치기) ─────────
+	// wrong_note 칸은 팀원 형식에 맞춘다: question_snapshot 키, 보기 번호 1부터의 글자, reason_type은 화면이 아는 값.
+	// grading_result_id는 비워 두고 study_answer_id(처음 풀기 답)로 잇는다
+	private static final Map<Long, Object> WRONG_NOTE_LOCKS = new ConcurrentHashMap<>();
+
+	@Override
+	public Map<String, Object> saveWrongNotes(Long memberId, Long studyId) throws Exception {
+		// 같은 할 일을 동시에 두 번 넣지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침, 탭 두 개)
+		Object lock = WRONG_NOTE_LOCKS.computeIfAbsent(studyId, k -> new Object());
+		synchronized (lock) {
+			TransactionTemplate tx = new TransactionTemplate(transactionManager);
+			return tx.execute(s -> {
+				try {
+					return saveWrongNotesTx(memberId, studyId);
+				} catch (RuntimeException e) {
+					throw e;
+				} catch (Exception e) {
+					throw new IllegalStateException(e);
+				}
+			});
+		}
+	}
+
+	private Map<String, Object> saveWrongNotesTx(Long memberId, Long studyId) throws Exception {
+		Study study = suggestStudyOf(memberId, studyId);
+		// 문제마다 처음 답(FIRST, 마지막으로 낸 것)과 마지막 답, 다시 푼 횟수 (getReview와 같은 기준)
+		Map<Long, StudyAnswer> first = new HashMap<>();
+		Map<Long, StudyAnswer> last = new HashMap<>();
+		Map<Long, Integer> retries = new HashMap<>();
+		for (StudyAnswer a : studyAnswerRepository.findByAttempt_Study_StudyIdAndAttempt_SubmittedAtIsNotNullOrderByAttempt_AttemptId(studyId)) {
+			Long pid = a.getStudyProblem().getStudyProblemId();
+			if (ATTEMPT_FIRST.equals(a.getAttempt().getAttemptType())) first.put(pid, a);
+			else retries.merge(pid, 1, Integer::sum);
+			last.put(pid, a);
+		}
+		Map<String, Object> out = new LinkedHashMap<>();
+		if (first.isEmpty()) {           // 아직 예제를 내지 않았다
+			out.put("saved", 0);
+			out.put("updated", 0);
+			return out;
+		}
+		// 이 할 일에서 이미 넣은 오답노트 (문제 번호 → 노트)
+		List<WrongNote> existing = em.createQuery(
+				"select w from WrongNote w where w.studyAnswer.attempt.study.studyId = :sid", WrongNote.class)
+				.setParameter("sid", studyId)
+				.getResultList();
+		Map<Long, WrongNote> byProblem = new HashMap<>();
+		for (WrongNote w : existing) byProblem.put(w.getStudyAnswer().getStudyProblem().getStudyProblemId(), w);
+
+		Member member = study.getPlan().getMember();
+		int saved = 0;
+		int updated = 0;
+		for (StudyProblem p : studyProblemRepository.findByStudy_StudyIdAndOriginOrderByProblemNo(studyId, ORIGIN_EXAMPLE)) {
+			Long pid = p.getStudyProblemId();
+			StudyAnswer f = first.get(pid);
+			if (f == null || "CORRECT".equals(f.getAnswerStatus())) continue;   // 처음에 맞힌 문제는 넣지 않는다
+			StudyAnswer l = last.get(pid);
+			String status = l != null && "CORRECT".equals(l.getAnswerStatus()) ? "RESOLVED" : "ACTIVE";
+
+			WrongNote old = byProblem.get(pid);
+			if (old != null) {
+				// 이미 넣었으면 플랜에서 다시 풀어 맞힌 문제만 해결로 올린다.
+				// 해결을 미해결로 내리거나 retry_count를 바꾸지 않는다 (오답노트에서 다시 푼 결과를 덮어쓰지 않게)
+				if ("RESOLVED".equals(status) && "ACTIVE".equals(old.getStatus())) {
+					old.setStatus("RESOLVED");
+					updated++;
+				}
+				continue;
+			}
+
+			Map<String, Object> ex = p.getExplanation() == null ? new HashMap<>() : OM.readValue(p.getExplanation(), Map.class);
+			String why = textOf(ex.get("why"));
+			String wn = textOf(ex.get("wn"));
+			String mistake = mistakeOf(ex, f.getChoice());
+			String reasonType = "WRONG".equals(f.getAnswerStatus()) ? "CONCEPT_ERROR" : "BLANK";   // 모르겠어요·안 풂은 BLANK
+			String analysis;
+			if ("UNKNOWN".equals(f.getAnswerStatus())) analysis = joinText("모르겠어요를 골랐어요.", wn);
+			else if ("UNANSWERED".equals(f.getAnswerStatus())) analysis = joinText("풀지 않은 문제예요.", wn);
+			else if (mistake != null) analysis = joinText("고른 답은 '" + mistake + "'에서 나오는 답이에요.", wn);
+			else analysis = wn == null ? "개념을 다시 확인해 보세요." : wn;
+			String originalAnswer = "WRONG".equals(f.getAnswerStatus()) && f.getChoice() != null ? String.valueOf(f.getChoice() + 1) : null;
+
+			// 문제 스냅샷: 팀원 형식(snapshotVersion 1)의 키 그대로. questionNo는 글자, choices는 {no, text}만
+			List<?> opts = OM.readValue(p.getChoices(), List.class);
+			List<Map<String, Object>> choices = new ArrayList<>();
+			for (int i = 0; i < opts.size(); i++) {
+				Map<String, Object> c = new LinkedHashMap<>();
+				c.put("no", i + 1);
+				c.put("text", underlineToBracket(String.valueOf(opts.get(i))));
+				choices.add(c);
+			}
+			String sub = textOf(ex.get("sub"));
+			String questionText = sub == null ? p.getStem() : p.getStem() + "\n\n<보기>\n" + underlineToBracket(sub);
+			Map<String, Object> meta = new LinkedHashMap<>();
+			meta.put("reasonType", reasonType);
+			meta.put("errorAnalysis", analysis);
+			meta.put("failureReason", null);
+			Map<String, Object> snap = new LinkedHashMap<>();
+			snap.put("snapshotVersion", 1);
+			snap.put("questionId", null);
+			snap.put("questionNo", String.valueOf(p.getProblemNo()));
+			snap.put("questionType", "MULTIPLE_CHOICE");
+			snap.put("questionText", questionText);
+			snap.put("passage", underlineToBracket(p.getPassage()));
+			snap.put("commonPassage", null);
+			snap.put("choices", choices);
+			snap.put("studentAnswer", originalAnswer);
+			snap.put("studentSolution", null);
+			snap.put("answerStatus", f.getAnswerStatus());
+			snap.put("unitName", p.getUnitName());
+			snap.put("reviewed", true);
+			snap.put("gradingMetadata", meta);
+			snap.put("source", "PLAN_STUDY");             // 우리 쪽 정보 (팀원 코드는 읽지 않는 키)
+			snap.put("studyId", studyId);
+			snap.put("studyProblemId", pid);
+			snap.put("planType", study.getPlan().getPlanType());
+
+			em.persist(WrongNote.builder()
+					.member(member)
+					.studyAnswer(f)
+					.gradingResult(null)
+					.levelTestAnswer(null)
+					.unitName(p.getUnitName())
+					.subjectCode(study.getSubjectPlan().getSubjectCode())
+					.questionSnapshot(OM.writeValueAsString(snap))
+					.originalAnswer(originalAnswer)
+					.correctAnswer(String.valueOf(p.getCorrectChoice() + 1))
+					.explanation(joinText(why, wn))
+					.reasonType(reasonType)
+					.errorAnalysis(analysis)
+					.retryCount(0)                // 오답노트에서 다시 푼 횟수. 플랜 다시 풀기 횟수는 study_attempt에 있다
+					.status(status)
+					.build());
+			saved++;
+		}
+		out.put("saved", saved);
+		out.put("updated", updated);
+		System.out.println("[wrong-note] study " + studyId + " saved " + saved + " updated " + updated);
+		return out;
+	}
+
+	// 지문의 밑줄 표시 [[ ]]는 오답노트 화면(글자 그대로 보여 줌)에서 「 」로 보이게 바꾼다
+	private static String underlineToBracket(String s) {
+		return s == null ? null : s.replace("[[", "「").replace("]]", "」");
+	}
+
+	private static String textOf(Object o) {
+		if (o == null) return null;
+		String t = String.valueOf(o).trim();
+		return t.isEmpty() ? null : t;
+	}
+
+	private static String joinText(String a, String b) {
+		if (a == null) return b;
+		if (b == null) return a;
+		return a + " " + b;
 	}
 }
