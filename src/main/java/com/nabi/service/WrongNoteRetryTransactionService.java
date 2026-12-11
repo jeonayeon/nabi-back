@@ -20,6 +20,7 @@ import com.nabi.dto.wrongnote.WrongNoteRetryResponseDto;
 
 import com.nabi.entity.GradingResult;
 import com.nabi.entity.ProblemSubmission;
+import com.nabi.entity.StudyAnswer;
 import com.nabi.entity.WrongNote;
 
 import com.nabi.repository.WrongNoteRepository;
@@ -152,8 +153,9 @@ public class WrongNoteRetryTransactionService {
         // 2-9. 기존 채점 정보 조회
         GradingResult result = note.getGradingResult();
 
+        // [플랜 학습 연계] 학습 오답노트는 채점 결과·제출이 없다
         ProblemSubmission submission =
-                result.getAttempt().getSubmission();
+                result == null ? null : result.getAttempt().getSubmission();
 
         // 2-10. 과목 코드 확인
         String subjectCode =
@@ -190,9 +192,9 @@ public class WrongNoteRetryTransactionService {
                 memberId,
                 wrongNoteId,
 
-                submission.getSubmissionId(),
-                result.getAttempt().getAttemptId(),
-                result.getQuestion().getQuestionId(),
+                submission == null ? null : submission.getSubmissionId(),
+                result == null ? null : result.getAttempt().getAttemptId(),
+                result == null ? null : result.getQuestion().getQuestionId(),
 
                 subjectCode,
                 questionType,
@@ -261,14 +263,15 @@ public class WrongNoteRetryTransactionService {
                     note.getExplanation(),
                     context.getExplanation()
                 )
-                || !Objects.equals(
+                // [플랜 학습 연계] 학습 오답노트는 채점 결과가 없어 문항·시도 비교를 건너뛴다
+                || (result != null && !Objects.equals(
                     result.getQuestion().getQuestionId(),
                     context.getQuestionId()
-                )
-                || !Objects.equals(
+                ))
+                || (result != null && !Objects.equals(
                     result.getAttempt().getAttemptId(),
                     context.getAttemptId()
-                )) {
+                ))) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -501,10 +504,28 @@ public class WrongNoteRetryTransactionService {
     ) {
 
         if (note == null
-                || note.getMember() == null
-                || note.getGradingResult() == null) {
+                || note.getMember() == null) {
 
             throw invalidWrongNote();
+        }
+
+        // [플랜 학습 연계] 채점 결과 없이 학습 답(study_answer)으로 이어진 오답노트.
+        // 학습 답의 할 일 → 플랜 주인이 노트 주인과 같을 때만 통과
+        if (note.getGradingResult() == null) {
+            StudyAnswer answer = note.getStudyAnswer();
+            if (answer == null
+                    || answer.getAttempt() == null
+                    || answer.getAttempt().getStudy() == null
+                    || answer.getAttempt().getStudy().getPlan() == null
+                    || answer.getAttempt().getStudy().getPlan().getMember() == null
+                    || !Objects.equals(
+                            answer.getAttempt().getStudy().getPlan().getMember().getMemberId(),
+                            note.getMember().getMemberId()
+                    )) {
+
+                throw invalidWrongNote();
+            }
+            return;
         }
 
         GradingResult result = note.getGradingResult();
