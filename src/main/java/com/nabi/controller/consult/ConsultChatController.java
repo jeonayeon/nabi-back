@@ -73,8 +73,7 @@ public class ConsultChatController {
 		try {
 			Long memberId = principal.getMember().getMemberId();
 			String question = body.get("question") == null ? "" : body.get("question").toString();
-			List<Map<String, Object>> history = (List<Map<String, Object>>) body.get("history");
-			return ResponseEntity.ok(consultChatService.sendChat(memberId, consultId, question, history));
+			return ResponseEntity.ok(consultChatService.sendChat(memberId, consultId, question));
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().build();
