@@ -44,7 +44,7 @@ public class WrongNoteQueryServiceImpl
     private static final String STATUS_RESOLVED = "RESOLVED";
 
     // 재풀이 기능 구현 전까지 false 유지
-    private static final boolean RETRY_ENABLED = false;
+    private static final boolean RETRY_ENABLED = true;
 
     // ========================================
     // 1. 오답노트 목록 조회
@@ -184,7 +184,7 @@ public class WrongNoteQueryServiceImpl
 
         int retryCount = getRetryCount(note);
 
-        boolean answerVisible = isAnswerVisible(note);
+        boolean answerVisible = isAnswerVisible();
 
         return WrongNoteListItemDto.builder()
                 .wrongNoteId(note.getWrongNoteId())
@@ -202,9 +202,7 @@ public class WrongNoteQueryServiceImpl
                 .status(note.getStatus())
 
                 // 정답 공개 조건 충족 시에만 오답 원인 반환
-                .reasonType(
-                        answerVisible ? note.getReasonType() : null
-                )
+                .reasonType(note.getReasonType())
 
                 .retryCount(retryCount)
                 .maxRetryCount(MAX_RETRY_COUNT)
@@ -232,7 +230,7 @@ public class WrongNoteQueryServiceImpl
 
         int retryCount = getRetryCount(note);
 
-        boolean answerVisible = isAnswerVisible(note);
+        boolean answerVisible = isAnswerVisible();
 
         return WrongNoteDetailDto.builder()
                 .success(true)
@@ -259,19 +257,11 @@ public class WrongNoteQueryServiceImpl
                 .originalAnswer(note.getOriginalAnswer())
                 .studentSolution(getText(snapshot, "studentSolution"))
 
-                // 정답 및 해설 공개 제한
-                .correctAnswer(
-                        answerVisible ? note.getCorrectAnswer() : null
-                )
-                .explanation(
-                        answerVisible ? note.getExplanation() : null
-                )
-                .reasonType(
-                        answerVisible ? note.getReasonType() : null
-                )
-                .errorAnalysis(
-                        answerVisible ? note.getErrorAnalysis() : null
-                )
+                // 정답, 해설 및 오답 원인 즉시 공개
+                .correctAnswer(note.getCorrectAnswer())
+                .explanation(note.getExplanation())
+                .reasonType(note.getReasonType())
+                .errorAnalysis(note.getErrorAnalysis())
 
                 .retryCount(retryCount)
                 .maxRetryCount(MAX_RETRY_COUNT)
@@ -362,23 +352,31 @@ public class WrongNoteQueryServiceImpl
         return Math.max(0, note.getRetryCount());
     }
 
-    // ========================================
-    // 10. 정답 및 해설 공개 여부
-    // ========================================
-    private boolean isAnswerVisible(WrongNote note) {
-
-        return getRetryCount(note) >= MAX_RETRY_COUNT;
-    }
+	 // ========================================
+	 // 10. 정답 및 해설 공개 여부
+	 // ========================================
+	 private boolean isAnswerVisible() {
+	
+	     // 재풀이 횟수와 관계없이 즉시 공개
+	     return true;
+	 }
 
     // ========================================
     // 11. 재풀이 가능 여부
     // ========================================
-    private boolean canRetry(WrongNote note) {
+	 private boolean canRetry(WrongNote note) {
 
-        return RETRY_ENABLED
-                && STATUS_ACTIVE.equals(note.getStatus())
-                && getRetryCount(note) < MAX_RETRY_COUNT;
-    }
+	    return RETRY_ENABLED
+            && note.getGradingResult() != null
+            && "SUCCESS".equals(
+                    note.getGradingResult().getStatus()
+            )
+            && Boolean.FALSE.equals(
+                    note.getGradingResult().getIsCorrect()
+            )
+            && STATUS_ACTIVE.equals(note.getStatus())
+            && getRetryCount(note) < MAX_RETRY_COUNT;
+	}
 
     // ========================================
     // 12. 오답노트 제목 생성

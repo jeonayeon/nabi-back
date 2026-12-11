@@ -299,7 +299,7 @@ public class ScoreServiceImpl implements ScoreService {
 		// 중복 막기
 		boolean changed = !mockScoreDto.getExamName().equals(mockScore.getExamName()) ||
 				!mockScoreDto.getExamDate().equals(mockScore.getExamDate());
-		if(changed && mockScoreRepository.existsByMember_MemberIdAndExamNameAndExamDate(memberId, mockScore.getExamName(), mockScore.getExamDate())) {
+		if(changed && mockScoreRepository.existsByMember_MemberIdAndExamNameAndExamDate(memberId, mockScoreDto.getExamName(), mockScoreDto.getExamDate())) {
 			throw new Exception("이미 등록된 정보");
 		}
 		

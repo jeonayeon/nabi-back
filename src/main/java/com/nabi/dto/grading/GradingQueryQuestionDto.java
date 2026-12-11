@@ -44,5 +44,18 @@ public class GradingQueryQuestionDto {
     private Boolean canRetry;
     private Integer retryCount;
     private Integer maxRetryCount;
-
+    
+	// ========================================
+	// 정답 및 해설 정보
+	// ========================================
+	private String correctAnswer;
+	private String explanation;
+	
+	// ========================================
+	// 오답노트 연동 정보
+	// ========================================
+	private Long wrongNoteId;
+	private Boolean resolved;
+	private String reasonType;
+	private String errorAnalysis;
 }

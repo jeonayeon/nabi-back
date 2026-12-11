@@ -26,10 +26,12 @@ import com.nabi.entity.GradingAttempt;
 import com.nabi.entity.GradingResult;
 import com.nabi.entity.ProblemSubmission;
 import com.nabi.entity.SubmittedQuestion;
+import com.nabi.entity.WrongNote;
 
 import com.nabi.repository.GradingAttemptRepository;
 import com.nabi.repository.GradingResultRepository;
 import com.nabi.repository.ProblemSubmissionRepository;
+import com.nabi.repository.WrongNoteRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +41,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class GradingQueryServiceImpl implements GradingQueryService {
 
+	private final WrongNoteRepository wrongNoteRepository;
     private final ProblemSubmissionRepository problemSubmissionRepository;
     private final GradingAttemptRepository gradingAttemptRepository;
     private final GradingResultRepository gradingResultRepository;
@@ -118,7 +121,7 @@ public class GradingQueryServiceImpl implements GradingQueryService {
                 );
             }
 
-            questions.add(buildQuestionDto(result));
+            questions.add(buildQuestionDto(result, memberId));
         }
 
         // 1-5. 정상 채점 문항 수
@@ -220,9 +223,11 @@ public class GradingQueryServiceImpl implements GradingQueryService {
     // 3. 학생 공개용 문항 DTO 변환
     // ========================================
     private GradingQueryQuestionDto buildQuestionDto(
-            GradingResult result
+    		GradingResult result,
+            Long memberId
     ) {
 
+        // 3-1. 채점 대상 문항 확인
         SubmittedQuestion question = result.getQuestion();
 
         if (question == null) {
@@ -232,40 +237,139 @@ public class GradingQueryServiceImpl implements GradingQueryService {
             );
         }
 
-        // 채점 당시 문제 스냅샷 조회
+        // 3-2. 채점 당시 문제 스냅샷 조회
         JsonNode snapshot = parseSnapshot(
                 result.getQuestionSnapshot()
         );
 
-        // 객관식 보기 변환
+        // 3-3. 객관식 보기 변환
         List<AiChoiceDto> choices = parseChoices(
                 snapshot.get("choices")
         );
 
+        // 3-4. 정상 채점 여부 확인
+        boolean gradingSuccess =
+                "SUCCESS".equals(result.getStatus());
+
+        // 3-5. 오답 여부 확인
+        boolean incorrect =
+                gradingSuccess
+                && Boolean.FALSE.equals(result.getIsCorrect());
+
+        // 3-6. 정상 채점 완료 문항의 정답 및 해설 공개
+        boolean answerVisible = gradingSuccess;
+
+        // 3-7. 연결된 오답노트 조회
+        WrongNote wrongNote = null;
+
+        if (incorrect) {
+
+            wrongNote = wrongNoteRepository
+                    .findByGradingResult_ResultId(
+                            result.getResultId()
+                    )
+                    .filter(note ->
+                            note.getMember() != null
+                            && Objects.equals(
+                                    note.getMember().getMemberId(),
+                                    memberId
+                            )
+                    )
+                    .orElse(null);
+        }
+
+        // 3-8. 실제 재풀이 횟수 확인
+        int retryCount = 0;
+
+        if (wrongNote != null
+                && wrongNote.getRetryCount() != null) {
+
+            retryCount = Math.max(
+                    0,
+                    wrongNote.getRetryCount()
+            );
+        }
+
+        // 3-9. 오답 해결 여부 확인
+        boolean resolved =
+                wrongNote != null
+                && "RESOLVED".equals(wrongNote.getStatus());
+        
+        // 3-9-1. 재풀이 가능 여부 확인
+        boolean canRetry =
+                incorrect
+                && wrongNote != null
+                && !resolved
+                && "ACTIVE".equals(wrongNote.getStatus())
+                && retryCount < MAX_RETRY_COUNT;
+
+        // 3-10. 학생 공개용 DTO 생성
         return GradingQueryQuestionDto.builder()
+
                 .resultId(result.getResultId())
                 .questionId(question.getQuestionId())
                 .questionNo(getText(snapshot, "questionNo"))
                 .sortNo(question.getSortNo())
                 .questionType(getText(snapshot, "questionType"))
+
                 .questionText(getText(snapshot, "questionText"))
                 .passage(getText(snapshot, "passage"))
                 .commonPassage(getText(snapshot, "commonPassage"))
+
                 .choices(choices)
+
+                // 최초 학생 답안 및 풀이
                 .studentAnswer(result.getStudentAnswer())
-                .studentSolution(getText(snapshot, "studentSolution"))
+                .studentSolution(
+                        getText(snapshot, "studentSolution")
+                )
+
+                // 최초 채점 결과 유지
                 .isCorrect(result.getIsCorrect())
                 .score(result.getScore())
                 .status(result.getStatus())
                 .unitName(result.getUnitName())
 
-                // 정답 및 해설 비공개
-                .answerVisible(false)
+                // 정답 및 해설 즉시 공개
+                .correctAnswer(
+                        answerVisible
+                                ? result.getCorrectAnswer()
+                                : null
+                )
+                .explanation(
+                        answerVisible
+                                ? result.getExplanation()
+                                : null
+                )
+                .answerVisible(answerVisible)
 
-                // 재풀이 기능 연결 전 임시값
-                .canRetry(false)
-                .retryCount(0)
+                // 오답노트 연동 정보
+                .wrongNoteId(
+                        wrongNote == null
+                                ? null
+                                : wrongNote.getWrongNoteId()
+                )
+                .resolved(resolved)
+
+                // 최초 오답 원인 및 분석
+                .reasonType(
+                        wrongNote == null
+                                ? null
+                                : wrongNote.getReasonType()
+                )
+                .errorAnalysis(
+                        wrongNote == null
+                                ? null
+                                : wrongNote.getErrorAnalysis()
+                )
+
+                // 재풀이 가능 여부
+                .canRetry(canRetry)
+
+                // 실제 재풀이 횟수 반환
+                .retryCount(retryCount)
                 .maxRetryCount(MAX_RETRY_COUNT)
+
                 .build();
     }
 
