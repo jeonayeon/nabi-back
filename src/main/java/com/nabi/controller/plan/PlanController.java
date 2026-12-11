@@ -37,14 +37,14 @@ public class PlanController {
 
 	// 예제 문제 API(만들기·불러오기, 제출·채점·결과)는 PlanStudyController에 있다
 
-	//ai제안 개념 화면에서 직접 쓴 질문에 답하기 (body: {"question": "..."})
+	//ai제안 개념 화면에서 직접 쓴 질문에 답하기 (body: {"question": "...", "history": [{"q","a"}] 화면의 최근 대화})
 	@PostMapping("/plan/study/concept/ask")
 	public ResponseEntity<Map<String, Object>> askConcept(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId, @RequestBody Map<String, Object> body) {
 		try {
 			Object q = body.get("question");
 			return ResponseEntity.ok(planMakeService.askConcept(principalDetails.getMember().getMemberId(), studyId,
-					q == null ? null : String.valueOf(q)));
+					q == null ? null : String.valueOf(q), body.get("history")));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

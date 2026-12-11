@@ -570,7 +570,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 	}
 
 	@Override
-	public Map<String, Object> askProblem(Long memberId, Long studyId, Long studyProblemId, String question, Integer pick, boolean reveal) throws Exception {
+	public Map<String, Object> askProblem(Long memberId, Long studyId, Long studyProblemId, String question, Integer pick, boolean reveal, Object history) throws Exception {
 		long t0 = System.currentTimeMillis();
 		String q = question == null ? "" : question.trim();
 		if (q.isEmpty() || q.length() > 200) throw new IllegalArgumentException("질문은 1~200자로 써 주세요");
@@ -608,6 +608,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 				body.put("problem", prob);
 				body.put("studentPick", pick);
 				body.put("question", q);
+				body.put("history", PlanMakeServiceImpl.askHistory(history));
 				return body;
 			} catch (RuntimeException e) {
 				throw e;
