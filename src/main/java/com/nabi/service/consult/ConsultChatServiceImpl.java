@@ -68,6 +68,8 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 			result.put("tables", message.getTableData() == null
 					? new ArrayList<>()
 					: objectMapper.readValue(message.getTableData(), List.class));
+			// 제목
+			result.put("title", consult.getTitle());
 			// 이미 만들어진 답변 있음 → 파이썬 서버 다시 호출하지 않고 반환
 			return result;	
 		}
@@ -200,6 +202,12 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 				.tableData(objectMapper.writeValueAsString(py.get("tables"))) 
 				.build().toEntity()); // DTO를 Entity로 변환한 뒤 DB에 저장
 		
+		// 6-1. 제목을 ai 요약으로 넣기
+		Object aiTitle = py.get("title");
+		if(aiTitle != null && !aiTitle.toString().isBlank()) {
+			consult.setTitle(aiTitle.toString());
+		}
+		
 		// 7. 프론트에 상담 결과 반환
 		Map<String, Object> result = new HashMap<>();
 		// 상담 답변 글
@@ -209,4 +217,174 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		return result;
 	}
 
+	// 상담 상세 - 스냅샷 가져오기
+	@Override
+	public Map<String, Object> getDetail(Long memberId, Long consultId) throws Exception {
+		// 1. 내 상담인가?
+		Consult consult = consultRepository.findByConsultIdAndMember_MemberId(consultId, memberId)
+				.orElseThrow(() -> new Exception("상담 없음"));
+		ConsultSummary summary = consultSummaryRepository.findById(consultId)
+				.orElseThrow(() -> new Exception("상담 스냅샷 없음"));
+		
+		// 2. 스냅샷 글자(JSON) → Map, List
+		Map<String, Object> base = objectMapper.readValue(summary.getBaseScore(), Map.class);
+		List<Map<String, Object>> records = objectMapper.readValue(summary.getRecordSnapshot(), List.class);
+		Map<String, Object> result = new HashMap<>();
+		
+		// 3. 수시/정시, 전형
+		result.put("type", consult.getType());
+		result.put("tracks", objectMapper.readValue(consult.getTracks(), List.class));
+		// 4. 내신 평균
+		result.put("naesinAvg", base.get("naesinAvg"));
+		// 5. 목표 줄
+		result.put("target", objectMapper.readValue(summary.getTargetSnapshot(), Map.class));
+		// 6. 내 질문
+		result.put("question", consultMessageRepository
+				.findFirstByConsult_ConsultIdAndRoleOrderByTurnNoAsc(consultId, "USER")
+				.map(msg -> msg.getContent())
+				.orElse(""));
+		// 제목
+		result.put("title", consult.getTitle());
+		return result;
+	}
+
+	// 상담 목록 - 날짜, 전형, 제목
+	@Override
+	public List<Map<String, Object>> getList(Long memberId, String type) throws Exception {
+		// 수시/정시/전체
+		List<Consult> list = ("SUSI".equals(type) || "JEONGSI".equals(type))
+				? consultRepository.findByMember_MemberIdAndTypeOrderByCreatedAtDesc(memberId, type)
+				: consultRepository.findByMember_MemberIdOrderByCreatedAtDesc(memberId);
+		
+		return list.stream()
+				.map(l -> {
+					Map<String, Object> one = new HashMap<>();
+					one.put("consultId", l.getConsultId());
+					one.put("createdAt", l.getCreatedAt());
+					one.put("title", l.getTitle());
+					one.put("type", l.getType());
+					one.put("endedAt", l.getEndedAt()); // 끝난 상담은 날짜, 아니면 null
+					return one;
+				}).collect(Collectors.toList());
+	}
+	
+	
+	// 이어지는 대화
+	@Override
+	public Map<String, Object> sendChat(Long memberId, Long consultId, String question,
+			List<Map<String, Object>> history) throws Exception {
+		// 1. 확인 - 내 상담, 질문 있음, 첫답변 있음
+		Consult consult = consultRepository.findByConsultIdAndMember_MemberId(consultId, memberId)
+				.orElseThrow(() -> new Exception("상담 없음"));
+		if(question == null || question.trim().isEmpty()) throw new Exception("질문 없음");
+		ConsultMessage message = consultMessageRepository
+				.findFirstByConsult_ConsultIdAndRoleOrderByTurnNoAsc(consultId, "ASSISTANT")
+				.orElseThrow(() -> new Exception("첫 답변 준비 중"));
+		
+		// 2. 파이썬에 보낼 것 - 학생 자료
+		Map<String, Object> pyBody = studentBody(consult);
+		
+		// 2-1. 첫답변, 판정 기준 유지용
+		Map<String, Object> report = new HashMap<>();
+		report.put("answer", message.getContent());
+		report.put("tables", message.getTableData() == null ? new ArrayList<>()
+				: objectMapper.readValue(message.getTableData(), List.class));
+		pyBody.put("report", report);		
+		
+		// 2-2. 지난 대화 - 프론트가 보내 준 것, 최근 20개(10턴)만
+		List<Map<String, Object>> recent = history == null ? new ArrayList<>()
+				: history.subList(Math.max(0, history.size() - 20), history.size());
+		pyBody.put("history", recent);		
+		
+		// 2-3. 이번 질문
+		pyBody.put("question", question.trim());
+		
+		// 3. Python 호출
+		Map<String, Object> py = new RestTemplate()
+				.postForObject("http://localhost:8001/consult/chat/" + consultId, pyBody, Map.class);
+		if(py == null || py.get("error") != null || py.get("answer") == null) {
+			throw new Exception("채팅 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
+		}		
+		
+		// 4. 프론트로 (저장은 나중에)
+		Map<String, Object> result = new HashMap<>();
+		result.put("answer", py.get("answer"));
+		result.put("tables", py.get("tables") == null ? new ArrayList<>() : py.get("tables"));
+		result.put("suggest", py.get("suggest") == null ? new ArrayList<>() : py.get("suggest"));
+		return result;		
+	}
+
+	
+
+
+	
+	
+	
+	// 스냅샷 → Python에 보낼 학생 자료 (report, chat 둘 다 씀)
+	// {type, tracks, naesin, naesinAvg, mocks, record, target}
+	private Map<String, Object> studentBody(Consult consult) throws Exception {
+		ConsultSummary summary = consultSummaryRepository.findById(consult.getConsultId())
+				.orElseThrow(() -> new Exception("상담 스냅샷 없음"));
+		Map<String, Object> base = objectMapper.readValue(summary.getBaseScore(), Map.class);
+		List<Map<String, Object>> records = objectMapper.readValue(summary.getRecordSnapshot(), List.class);
+		Map<String, Object> target = objectMapper.readValue(summary.getTargetSnapshot(), Map.class);
+		List<?> tracks = objectMapper.readValue(consult.getTracks(), List.class);
+
+		// 내신 → {term: "고2 2학기", avgGrade}
+		List<Map<String, Object>> naesin = ((List<Map<String, Object>>) base.get("naesin"))
+				.stream()
+				.map(n -> {
+					Map<String, Object> one = new HashMap<>();
+					one.put("term", "고" + n.get("schoolGrade") + " " + n.get("semester") + "학기");
+					one.put("avgGrade", n.get("avgGrade"));
+					return one;
+				}).collect(Collectors.toList());
+
+		// 모의고사 → {examName, examDate, areas: [...]}
+		List<Map<String, Object>> mocks = ((List<Map<String, Object>>) base.get("mock"))
+				.stream()
+				.map(m -> {
+					Map<String, Object> exam = (Map<String, Object>) m.get("mock");
+					List<Map<String, Object>> areas = ((List<Map<String, Object>>) m.get("area"))
+							.stream()
+							.map(a -> {
+								Map<String, Object> one = new HashMap<>();
+								one.put("area", a.get("area"));
+								one.put("elective", a.get("elective"));
+								one.put("stdScore", a.get("stdScore"));
+								one.put("percentile", a.get("percentile"));
+								one.put("grade", a.get("grade"));
+								return one;
+							}).collect(Collectors.toList());
+					Map<String, Object> one = new HashMap<>();
+					one.put("examName", exam.get("examName"));
+					one.put("examDate", exam.get("examDate"));
+					one.put("areas", areas);
+					return one;
+				}).collect(Collectors.toList());
+
+		// 학생부 → 종합 전형 고른 상담일 때만
+		List<Map<String, Object>> record = !tracks.contains("JONGHAP") ? new ArrayList<>()
+				: records.stream()
+					.map(r -> {
+						Map<String, Object> one = new HashMap<>();
+						one.put("tab", r.get("tab"));
+						one.put("area", r.get("area"));
+						one.put("title", r.get("title"));
+						one.put("gradePeriod", r.get("gradePeriod"));
+						one.put("originText", r.get("originText"));
+						return one;
+					}).collect(Collectors.toList());
+
+		Map<String, Object> body = new HashMap<>();
+		body.put("type", consult.getType());
+		body.put("tracks", tracks);
+		body.put("naesin", naesin);
+		body.put("naesinAvg", base.get("naesinAvg"));
+		body.put("mocks", mocks);
+		body.put("record", record);
+		body.put("target", target);
+		return body;
+	}
+	
 }
