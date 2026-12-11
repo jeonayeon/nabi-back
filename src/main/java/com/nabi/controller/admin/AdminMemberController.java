@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.nabi.dto.MemberDto;
 import com.nabi.service.admin.AdminMemberService;
 import com.nabi.util.PageInfo;
 
@@ -22,7 +23,7 @@ public class AdminMemberController {
 	private AdminMemberService adminMemberService;
 	
 	
-	// 1. 전체 회원 목록 (메인)
+	// 1. 전체 목록 조회
 	@PostMapping("/admin/memberList")
 	public ResponseEntity<Map<String, Object>> memberList(@RequestParam(name="keyword", required=false) String keyword,
 														  @RequestParam(name="schoolLevel", required=false) String schoolLevel,
@@ -40,11 +41,25 @@ public class AdminMemberController {
 			memberList.put("membership", membership);
 			memberList.put("status", status);
 			memberList.put("pageInfo", pageInfo);
+			
 			return ResponseEntity.ok(memberList);
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
 		
+	}
+	
+	
+	// 2. 세부 조회
+	@PostMapping("/admin/memberDetail")
+	public ResponseEntity<MemberDto> memberDetail(@RequestParam(name="memberId") Long memberId) {
+		
+		try {
+			return ResponseEntity.ok(adminMemberService.memberDetail(memberId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
 	}
 }

@@ -14,6 +14,8 @@ import com.nabi.dto.ReportDto;
 import com.nabi.service.admin.AdminReportService;
 import com.nabi.util.PageInfo;
 
+
+
 @RestController
 public class AdminReportController {
 	
