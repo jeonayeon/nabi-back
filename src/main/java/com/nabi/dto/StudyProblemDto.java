@@ -24,6 +24,7 @@ public class StudyProblemDto {
 	private Integer correctChoice;
 	private String explanation;
 	private String category;
+	private String unitName;
 	private String tip;
 	private String hint1;
 	private String hint2;
@@ -43,6 +44,7 @@ public class StudyProblemDto {
 				.correctChoice(correctChoice)
 				.explanation(explanation)
 				.category(category)
+				.unitName(unitName)
 				.tip(tip)
 				.hint1(hint1)
 				.hint2(hint2)
