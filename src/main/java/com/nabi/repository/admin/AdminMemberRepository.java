@@ -15,6 +15,13 @@ import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 
+
+
+
+// keyword/schoolLevel/membership/status 같은 동적 필터 조건이 여러 개 조합되니까, 이런 경우엔 interface 하나로 다 커버하기 어려워서 QueryDSL로 직접 짠 거
+
+
+
 @Repository
 public class AdminMemberRepository {
 

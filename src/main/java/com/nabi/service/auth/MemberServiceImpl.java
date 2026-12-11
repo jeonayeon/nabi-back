@@ -6,6 +6,8 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -33,6 +35,9 @@ public class MemberServiceImpl implements MemberService {
 	
 	@Autowired
 	private SchoolRepository schoolRepository;
+	
+    @Autowired
+    private JavaMailSender mailSender;
 	
 	
 	@Value("${pupload}")
@@ -78,12 +83,12 @@ public class MemberServiceImpl implements MemberService {
 		
 		System.out.println("인증번호: " + code); // 일단 인증번호가 뭔지 알아야하니까...
 		
-//		try {
-//			sendVerificationEmail(email, code);
-//		} catch (Exception e) {
-//			e.printStackTrace();
-//			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
-//		}
+		try {
+			sendVerificationEmail(email, code);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
+		}
 		
 		
 		EmailVerification emailVerification = new EmailVerification();
@@ -135,12 +140,12 @@ public class MemberServiceImpl implements MemberService {
 		
 		System.out.println("인증번호: " + code); // 일단 인증번호가 뭔지 알아야하니까...
 		
-//		try {
-//			sendVerificationEmail(email, code);
-//		} catch (Exception e) {
-//			e.printStackTrace();
-//			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
-//		}
+		try {
+			sendVerificationEmail(email, code);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
+		}
 		
 		
 		EmailVerification emailVerification = new EmailVerification();
@@ -189,6 +194,15 @@ public class MemberServiceImpl implements MemberService {
 	}
 
 
+	
+    // 이메일 발송 메서드
+    private void sendVerificationEmail(String email, String code) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(email);
+        message.setSubject("[나비] 이메일 인증번호 안내");
+        message.setText("인증번호는 [" + code + "] 입니다. 5분 이내에 입력해주세요.");
+        mailSender.send(message);
+    }
 	
 	
 	
