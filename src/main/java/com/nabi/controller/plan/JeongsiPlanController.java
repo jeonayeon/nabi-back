@@ -125,6 +125,16 @@ public class JeongsiPlanController {
 		}
 	}
 
+	@PostMapping("/jeongsiPlaner/needTime")
+	public ResponseEntity<Map<String, Object>> needTime(@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planMakeService.needTime(body, PLAN_TYPE));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
 	@PostMapping("/jeongsiPlaner/plan")
 	public ResponseEntity<Map<String, Object>> plan(@RequestBody Map<String, Object> body) {
 		try {

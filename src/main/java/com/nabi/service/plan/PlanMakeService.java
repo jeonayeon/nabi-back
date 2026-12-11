@@ -12,6 +12,7 @@ public interface PlanMakeService {
 	Map<String, Object> toc(List<MultipartFile> photos, String subject, String bookTitle, String bookType) throws Exception;
 	Map<String, Object> interpret(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> ratio(Map<String, Object> body) throws Exception;
+	Map<String, Object> needTime(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> plan(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> labelItems(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> suggest(Map<String, Object> body, String planType) throws Exception;
@@ -24,7 +25,7 @@ public interface PlanMakeService {
 	// 내신·정시 공통: 플랜 종류는 할 일(study)의 플랜에서 읽는다
 	Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception;
 	// 개념 화면에서 직접 쓴 질문에 답한다. 저장하지 않는다
-	Map<String, Object> askConcept(Long memberId, Long studyId, String question) throws Exception;
+	Map<String, Object> askConcept(Long memberId, Long studyId, String question, Object history) throws Exception;
 	// 개념 카드를 미리 만든다(학생 요청 없이: 확정 시점·배치 등). 이미 있으면 false
 	boolean prepareConcept(Long studyId) throws Exception;
 	// 예제 문제 만들기·불러오기·제출·결과는 PlanStudyService로 옮겼다

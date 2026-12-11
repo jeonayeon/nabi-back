@@ -24,7 +24,7 @@ public interface PlanStudyService {
 	Map<String, Object> submitRetry(Long memberId, Long studyId, List<Map<String, Object>> answers,
 			Map<String, Object> hintLevels, Integer elapsedSec) throws Exception;
 	// 문제 화면에서 AI에게 묻기. reveal false면 정답은 알려 주지 않고 푸는 방향만, true(해설을 연 뒤)면 정답과 까닭까지. 저장하지 않는다
-	Map<String, Object> askProblem(Long memberId, Long studyId, Long studyProblemId, String question, Integer pick, boolean reveal) throws Exception;
+	Map<String, Object> askProblem(Long memberId, Long studyId, Long studyProblemId, String question, Integer pick, boolean reveal, Object history) throws Exception;
 	// 해설 화면: 문제마다 정답·풀이와 처음 답·마지막 답. 정답은 화면이 [해설 보기]를 누른 뒤에 보여 준다
 	Map<String, Object> getReview(Long memberId, Long studyId) throws Exception;
 }

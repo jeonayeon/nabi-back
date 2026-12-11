@@ -1,7 +1,5 @@
 package com.nabi.service.consult;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -110,9 +108,8 @@ public class ConsultSetupServiceImpl implements ConsultSetupService {
 		if(useGoal && univ.isEmpty()) throw new Exception("목표 학교 · 학과를 하나 이상 체크하거나 [없이 상담]을 골라 주세요");		
 		
 		
-		// 2. consult - 제목 수시+날짜, 정시+날짜
-		String title = LocalDate.now().format(DateTimeFormatter.ofPattern("yy.MM.dd"))
-				+ ("SUSI".equals(type) ? " 수시" : " 정시") + " 상담";
+		// 2. consult - 임시 제목 (첫 답변이 오면 AI 요약 제목으로 바뀜)
+		String title = ("SUSI".equals(type) ? "수시" : "정시") + " 상담";
 		
 		Consult consult = ConsultDto.builder()
 				.memberId(memberId)

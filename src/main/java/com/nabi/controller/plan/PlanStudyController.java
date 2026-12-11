@@ -89,7 +89,7 @@ public class PlanStudyController {
 		}
 	}
 
-	//문제 화면에서 AI에게 묻기 (body: {"question":"...", "pick":0, "reveal":false}) reveal이 true(해설을 연 뒤)일 때만 정답을 말한다
+	//문제 화면에서 AI에게 묻기 (body: {"question":"...", "pick":0, "reveal":false, "history":[{"q","a"}]}) reveal이 true(해설을 연 뒤)일 때만 정답을 말한다
 	@PostMapping("/plan/study/problem/ask")
 	public ResponseEntity<Map<String, Object>> askProblem(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId, @RequestParam("studyProblemId") Long studyProblemId,
@@ -99,7 +99,7 @@ public class PlanStudyController {
 			Object pick = body.get("pick");
 			return ResponseEntity.ok(planStudyService.askProblem(principalDetails.getMember().getMemberId(), studyId, studyProblemId,
 					q == null ? null : String.valueOf(q), pick == null ? null : ((Number) pick).intValue(),
-					Boolean.TRUE.equals(body.get("reveal"))));
+					Boolean.TRUE.equals(body.get("reveal")), body.get("history")));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
