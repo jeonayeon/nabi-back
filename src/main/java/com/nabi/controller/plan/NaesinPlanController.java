@@ -144,6 +144,16 @@ public class NaesinPlanController {
 	    }
 	}
 	
+	@PostMapping("/naesinPlaner/needTime")
+	public ResponseEntity<Map<String, Object>> needTime(@RequestBody Map<String, Object> body) {
+		try {
+			return ResponseEntity.ok(planMakeService.needTime(body, "NAESIN"));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
 	@PostMapping("/naesinPlaner/plan")
 	public ResponseEntity<Map<String, Object>> plan(@RequestBody Map<String, Object> body) {
 		try {

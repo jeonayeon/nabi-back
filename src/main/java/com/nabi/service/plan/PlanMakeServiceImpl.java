@@ -235,7 +235,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public Map<String, Object> askConcept(Long memberId, Long studyId, String question) throws Exception {
+	public Map<String, Object> askConcept(Long memberId, Long studyId, String question, Object history) throws Exception {
 		long t0 = System.currentTimeMillis();
 		String q = question == null ? "" : question.trim();
 		if (q.isEmpty() || q.length() > 200) throw new IllegalArgumentException("질문은 1~200자로 써 주세요");
@@ -255,6 +255,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		py.put("revealAnswer", false);
 		py.put("conceptBrief", brief);
 		py.put("question", q);
+		py.put("history", askHistory(history));
 		Map<String, Object> res = pythonClient.post("/studyAsk", py);
 
 		Map<String, Object> out = new LinkedHashMap<>();
@@ -263,6 +264,25 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		out.put("fallback", res.get("fallback"));
 		System.out.println("[concept-ask] study " + studyId + " " + res.get("kind") + " "
 				+ (System.currentTimeMillis() - t0) + "ms");
+		return out;
+	}
+
+	// AI 질문에 함께 보낼 이전 대화: 화면이 보낸 것 중 최근 4쌍, 질문 200자·답 400자까지만 (저장하지 않는다)
+	static List<Map<String, Object>> askHistory(Object history) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		if (!(history instanceof List)) return out;
+		List<?> list = (List<?>) history;
+		for (Object o : list.subList(Math.max(0, list.size() - 4), list.size())) {
+			if (!(o instanceof Map)) continue;
+			Map<?, ?> h = (Map<?, ?>) o;
+			String q = h.get("q") == null ? "" : String.valueOf(h.get("q")).trim();
+			String a = h.get("a") == null ? "" : String.valueOf(h.get("a")).trim();
+			if (q.isEmpty() || a.isEmpty()) continue;
+			Map<String, Object> one = new LinkedHashMap<>();
+			one.put("q", q.length() > 200 ? q.substring(0, 200) : q);
+			one.put("a", a.length() > 400 ? a.substring(0, 400) : a);
+			out.add(one);
+		}
 		return out;
 	}
 
@@ -418,6 +438,17 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	    
 	}
 	
+	// 2단계 [다음]: 과목별로 범위를 다 하는 데 필요한 시간(대략)을 AI에게 받는다. 3단계에서 고른 시간과 비교해 모자라면 안내만 한다
+	@Override
+	public Map<String, Object> needTime(Map<String, Object> body, String planType) throws Exception {
+		List<Map<String, Object>> subjects = (List<Map<String, Object>>) body.get("subjects");
+		if (subjects == null || subjects.isEmpty() || subjects.size() > 3) throw new IllegalArgumentException("과목은 1~3개만 가능해요");
+		Map<String, Object> payload = new HashMap<>();
+		payload.put("planType", checkPlanType(planType));
+		payload.put("subjects", subjects);
+		return pythonClient.post("/needTime", payload);
+	}
+
 	private void validateRatio(Map<String, Object> res, List<Map<String, Object>> subjects, int min, int max) {
 	    List<Map<String, Object>> ratios = (List<Map<String, Object>>) res.get("ratios");
 	    if (ratios == null || ratios.size() != subjects.size()) throw new IllegalStateException("ratios 개수 불일치");
@@ -482,6 +513,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				}
 				Map<String, Object> one = new HashMap<>();
 				for (String k : PLAN_ITEM_KEYS) one.put(k, it.get(k));
+				one.put("toc", planToc(it.get("toc")));   // 진도를 단원 이름으로 적었을 때 쪽수를 찾게 목차도 넘긴다
 				items.add(one);
 			}
 		}
@@ -790,8 +822,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	private static final int EXTRA_OFFER = 2;        // 추천 말고 제안 칸에만 두는 개수 상한
 	private static final int DEFAULT_LECTURE_MINUTES = 30;   // 인강 요일만 있고 분이 없을 때 쓰는 분 (임시)
 
-	private static final Pattern UNIT_AFTER = Pattern.compile("(\\d{1,3})\\s*(?:(?:단원|과(?!목))\\s*)?(?:[~\\-]\\s*(\\d{1,3})\\s*)?(?:단원|과(?!목)|[Ll]esson|[Uu]nit)");
-	private static final Pattern UNIT_BEFORE = Pattern.compile("(?:[Ll]esson|[Uu]nit)\\s*(\\d{1,3})(?:\\s*[~\\-]\\s*(\\d{1,3}))?");
+	// 단원·과뿐 아니라 강, 회(1회독은 빼고), 일째·일차도 목차 번호로 본다
+	private static final Pattern UNIT_AFTER = Pattern.compile("(\\d{1,3})\\s*(?:(?:단원|과(?!목)|강|회(?!독)|일째|일차)\\s*)?(?:[~\\-]\\s*(\\d{1,3})\\s*)?(?:단원|과(?!목)|강|회(?!독)|일째|일차|[Ll]esson|[Uu]nit)");
+	private static final Pattern UNIT_BEFORE = Pattern.compile("(?:[Ll]esson|[Uu]nit|[Dd][Aa][Yy]|[Cc][Hh][Aa][Pp][Tt][Ee][Rr])\\s*(\\d{1,3})(?:\\s*[~\\-]\\s*(?:(?:[Ll]esson|[Uu]nit|[Dd][Aa][Yy]|[Cc][Hh][Aa][Pp][Tt][Ee][Rr])\\s*)?(\\d{1,3}))?");
+	private static final Pattern FIRST_NO = Pattern.compile("(\\d{1,3})");
 
 	/**
 	 * 범위 글이 "3~5단원", "2과", "Lesson 3~5"처럼 단원 단위의 숫자 범위 하나일 때 { 시작, 끝 }을 돌려준다.
@@ -819,16 +853,62 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return m > 0 ? m : DEFAULT_LECTURE_MINUTES;
 	}
 
-	/** 항목의 목차(toc.units)에서 이름이 있는 줄의 이름을 순서대로 모은다. 목차가 없으면 빈 목록 */
+	/** 항목의 목차(toc.units)에서 level 1 줄(단원·강·회 같은 큰 단위)의 이름을 순서대로 모은다. level 2(중단원)는 뺀다. 목차가 없으면 빈 목록 */
 	private static List<String> tocUnitNames(Object toc) {
 		List<String> names = new ArrayList<>();
 		if (!(toc instanceof Map) || !(((Map<?, ?>) toc).get("units") instanceof List)) return names;
 		for (Object u : (List<?>) ((Map<?, ?>) toc).get("units")) {
 			if (!(u instanceof Map)) continue;
+			if (intOf(((Map<?, ?>) u).get("level")) == 2) continue;
 			String n = text(((Map<?, ?>) u).get("name"));
 			if (!n.isEmpty()) names.add(n);
 		}
 		return names;
+	}
+
+	/** 목차 줄 이름의 번호. "Ⅲ 부등식"→3, "CHAPTER 05 …"→5, "첫날 …"→1, 번호가 없으면 -1 */
+	private static int unitNo(String name) {
+		String n = name.trim();
+		if (n.isEmpty()) return -1;
+		if (n.startsWith("첫")) return 1;
+		char c = n.charAt(0);
+		if (c >= '\u2160' && c <= '\u216B') return c - '\u2160' + 1;   // Ⅰ~Ⅻ
+		Matcher m = FIRST_NO.matcher(n);
+		return m.find() ? Integer.parseInt(m.group(1)) : -1;
+	}
+
+	/** 범위 번호(r)에 드는 목차 줄 이름. 줄에 번호가 있으면 번호로 찾고(주간 복습처럼 빠진 날이 있어도 맞게), 없으면 n번째 줄로 찾는다 */
+	private static List<String> tocUnitsInRange(Object toc, int[] r) {
+		List<String> out = new ArrayList<>();
+		List<String> names = tocUnitNames(toc);
+		if (r == null || names.isEmpty()) return out;
+		boolean numbered = names.stream().anyMatch(n -> unitNo(n) > 0);
+		for (int k = r[0]; k <= r[1]; k++) {
+			if (numbered) {
+				for (String n : names) if (unitNo(n) == k) { out.add(n); break; }   // 목차에 없는 번호는 건너뛴다
+			} else if (k >= 1 && k <= names.size()) {
+				out.add(names.get(k - 1));
+			}
+		}
+		return out;
+	}
+
+	/** /plan에 넘길 목차: 이름, level, 시작 쪽만 */
+	private static List<Map<String, Object>> planToc(Object toc) {
+		if (!(toc instanceof Map) || !(((Map<?, ?>) toc).get("units") instanceof List)) return null;
+		List<Map<String, Object>> out = new ArrayList<>();
+		for (Object u : (List<?>) ((Map<?, ?>) toc).get("units")) {
+			if (!(u instanceof Map)) continue;
+			String n = text(((Map<?, ?>) u).get("name"));
+			if (n.isEmpty()) continue;
+			Map<String, Object> one = new LinkedHashMap<>();
+			one.put("name", n);
+			one.put("level", intOf(((Map<?, ?>) u).get("level")) == 2 ? 2 : 1);
+			Object from = ((Map<?, ?>) u).get("from");
+			if (from != null) one.put("from", from);
+			out.add(one);
+		}
+		return out.isEmpty() ? null : out;
 	}
 
 	/** 6번: 목차가 있는 단원마다 제안 재료를 만들어 파이썬에 한 번에 보낸다 (내신은 "범위 제안"만). 목차가 없으면 제안하지 않는다 */
@@ -861,12 +941,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			Set<String> seenUnit = new HashSet<>();
 			for (Map<String, Object> it : items) {
 				if (!"RANGE".equals(text(it.get("itemType")))) continue;
-				int[] r = unitRange(text(it.get("scopeText")));
-				List<String> names = tocUnitNames(it.get("toc"));
-				if (r == null || names.isEmpty()) continue;
-				for (int k = r[0]; k <= r[1]; k++) {
-					if (k < 1 || k > names.size()) continue;              // 목차에 없는 번호는 건너뛴다
-					if (seenUnit.add(names.get(k - 1))) cands.add(new String[] { text(it.get("itemKey")), names.get(k - 1) });
+				for (String unit : tocUnitsInRange(it.get("toc"), unitRange(text(it.get("scopeText"))))) {
+					if (seenUnit.add(unit)) cands.add(new String[] { text(it.get("itemKey")), unit });
 				}
 			}
 			if (cands.isEmpty()) continue;
@@ -1489,12 +1565,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				if (fixedLecture) tagFacts.add("요일 고정 인강");
 				if (left > 0) tagFacts.add("시험 " + left + "일 전");
 
-				int[] r = unitRange(range);
-				List<String> units = new ArrayList<>();
-				List<String> toc = tocUnitNames(it.get("toc"));
-				if (r != null) {
-					for (int n = r[0]; n <= r[1]; n++) if (n >= 1 && n <= toc.size()) units.add(toc.get(n - 1));
-				}
+				List<String> units = tocUnitsInRange(it.get("toc"), unitRange(range));
 
 				Map<String, Object> section = new LinkedHashMap<>();
 				section.put("no", intOf(sec.get("sectionNo")));
