@@ -4,11 +4,15 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.ReportDto;
 import com.nabi.entity.Report;
 import com.nabi.repository.ReportRepository;
+import com.nabi.util.PageInfo;
 
 
 
@@ -18,16 +22,28 @@ public class AdminReportServiceImpl implements AdminReportService {
 	@Autowired
 	private ReportRepository reportRepository;
 	
+	private static final int PAGE_SIZE = 10;
+	
+	
+	
 	// 1. 
 	@Override
-	public List<ReportDto> reportList() throws Exception {
-		
-		List<Report> reportList = reportRepository.findAll();
+	public List<ReportDto> reportList(int page) throws Exception {
+	    Pageable pageable = PageRequest.of(page - 1, PAGE_SIZE, Sort.by("createdAt").descending());
+		List<Report> reportList = reportRepository.findAll(pageable).getContent();
 		
 		return reportList.stream()
 						 .map(Report::toDto)
 						 .collect(Collectors.toList());
 	}
+	
+	@Override
+	public PageInfo reportPageInfo(int page) throws Exception {
+	    
+		long totalCount = reportRepository.count();
+	    return PageInfo.of(page, PAGE_SIZE, totalCount);
+	}
+
 
 	// 2. 
 	@Override

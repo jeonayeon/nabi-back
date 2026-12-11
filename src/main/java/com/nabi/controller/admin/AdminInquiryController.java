@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.dto.InquiryDto;
 import com.nabi.service.admin.AdminInquiryService;
+import com.nabi.util.PageInfo;
 
 @RestController
 public class AdminInquiryController {
@@ -24,14 +25,16 @@ public class AdminInquiryController {
 	
 	// 1.
 	@PostMapping("/admin/inquiryList")
-	public ResponseEntity<Map<String, Object>> inquiryList() throws Exception {
+	public ResponseEntity<Map<String, Object>> inquiryList(@RequestParam(name="page", defaultValue="1") int page) throws Exception {
 		
 		Map<String, Object> result = new HashMap<>();
 		
 		try {
-			List<InquiryDto> inquiryList = adminInquiryService.inquiryList();
+			List<InquiryDto> inquiryList = adminInquiryService.inquiryList(page);
+			PageInfo pageInfo = adminInquiryService.inquiryPageInfo(page);
 			
 			result.put("inquiryList", inquiryList);
+			result.put("pageInfo", pageInfo);
 			
 			return ResponseEntity.ok(result);
 		} catch (Exception e) {

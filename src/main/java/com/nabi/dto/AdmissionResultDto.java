@@ -32,6 +32,9 @@ public class AdmissionResultDto {
 	private Long reviewedBy;
 	private LocalDateTime reviewedAt;
 	private LocalDateTime createdAt;
+	
+	// 추가
+	private String memberName;
 
 	public AdmissionResult toEntity() {
 		return AdmissionResult.builder()

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.dto.ReportDto;
 import com.nabi.service.admin.AdminReportService;
+import com.nabi.util.PageInfo;
 
 @RestController
 public class AdminReportController {
@@ -19,16 +20,20 @@ public class AdminReportController {
 	@Autowired
 	private AdminReportService adminReportService;
 	
+	
+	
 	// 1. 전체 목록 조회
 	@PostMapping("/admin/reportList")
-	public ResponseEntity<Map<String, Object>> reportList() {
+	public ResponseEntity<Map<String, Object>> reportList(@RequestParam(name="page", defaultValue="1") int page) {
 		
 		Map<String, Object> result = new HashMap<>();
 		
 		try {
-			List<ReportDto> reportList = adminReportService.reportList();
+			List<ReportDto> reportList = adminReportService.reportList(page);
+			PageInfo pageInfo = adminReportService.reportPageInfo(page);
 			
 			result.put("reportList", reportList);
+			result.put("pageInfo", pageInfo);
 			
 			return ResponseEntity.ok(result);
 		} catch (Exception e) {

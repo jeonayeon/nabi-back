@@ -50,5 +50,21 @@ public class PageInfo {
 				+ endPage + "]";
 	}
 	
+
+
+	// 관리자
+	public static PageInfo of(int curPage, int pageSize, long totalCount) {
+	    int allPage = (int) Math.ceil((double) totalCount / pageSize);
+	    if (allPage < 1) allPage = 1;
 	
+	    int blockSize = 10; // 페이지 버튼 10개씩 묶어서 보여줌
+	    int startPage = ((curPage - 1) / blockSize) * blockSize + 1;
+	    int endPage = Math.min(startPage + blockSize - 1, allPage);
+	
+	    PageInfo info = new PageInfo(curPage);
+	    info.setAllPage(allPage);
+	    info.setStartPage(startPage);
+	    info.setEndPage(endPage);
+	    return info;
+	}
 }
