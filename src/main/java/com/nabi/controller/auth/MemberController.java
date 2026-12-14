@@ -155,5 +155,9 @@ public class MemberController {
 		}
 	}
 	
-	// 4. 
+	// 4. FCM 토큰 관련
+	//   1) 
+	
+	
+	
 }

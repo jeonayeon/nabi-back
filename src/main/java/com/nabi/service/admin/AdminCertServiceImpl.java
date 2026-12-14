@@ -1,5 +1,6 @@
 package com.nabi.service.admin;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -7,11 +8,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.AdmissionResultDto;
 import com.nabi.entity.AdmissionResult;
+import com.nabi.entity.Member;
 import com.nabi.repository.AdmissionResultRepository;
+import com.nabi.repository.MemberRepository;
 import com.nabi.util.PageInfo;
 
 
@@ -22,7 +26,12 @@ public class AdminCertServiceImpl implements AdminCertService {
 	@Autowired
 	private AdmissionResultRepository admissionResultRepository;
 	
+	@Autowired
+	private MemberRepository memberRepository;
+	
 	private static final int PAGE_SIZE = 10;
+	
+	
 	
 	// 1.
 	@Override
@@ -52,6 +61,46 @@ public class AdminCertServiceImpl implements AdminCertService {
 		AdmissionResult certDetail = admissionResultRepository.findById(proofId).orElseThrow(()->new Exception("존재하지 않는 합격건입니다."));
 		
 		return certDetail.toDto();
+	}
+
+	
+	// 3. 
+	@Override
+	public Long certApprove(Long proofId) throws Exception {
+		
+		// SecurityContextHolder에서 현재 로그인한 사용자 ID 가져오기
+		Long adminId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+		
+		Member admin = memberRepository.findById(adminId).orElseThrow(() -> new Exception("관리자 정보를 찾을 수 없습니다"));
+		
+		AdmissionResult cert = admissionResultRepository.findById(proofId).orElseThrow(()->new Exception("존재하지 않는 합격건입니다."));
+		
+		cert.setVerificationStatus("APPROVED");
+		cert.setReviewedAt(LocalDateTime.now());
+		cert.setCouponStatus("DONE");
+		cert.setReviewedBy(admin);
+		admissionResultRepository.save(cert);
+		
+		return cert.getProofId();
+	}
+
+	@Override
+	public Long certReject(Long proofId, String rejectReason) throws Exception {
+		
+		// SecurityContextHolder에서 현재 로그인한 사용자 ID 가져오기
+		Long adminId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+		
+		Member admin = memberRepository.findById(adminId).orElseThrow(() -> new Exception("관리자 정보를 찾을 수 없습니다"));
+		
+		AdmissionResult cert = admissionResultRepository.findById(proofId).orElseThrow(()->new Exception("존재하지 않는 합격건입니다."));
+		
+		cert.setVerificationStatus("REJECT");
+		cert.setRejectReason(rejectReason);
+		cert.setReviewedAt(LocalDateTime.now());
+		cert.setReviewedBy(admin);
+		admissionResultRepository.save(cert);
+		
+		return cert.getProofId();
 	}
 
 }

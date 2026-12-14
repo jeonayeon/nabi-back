@@ -114,7 +114,8 @@ public class AdmissionResult {
 				.reviewedBy(reviewedBy == null ? null : reviewedBy.getMemberId())
 				.reviewedAt(reviewedAt)
 				.createdAt(createdAt)
-				.memberName(member == null ? null : member.getName())
+				.reviewedBy(reviewedBy == null ? null : reviewedBy.getMemberId())
+				.reviewedByName(reviewedBy == null ? null : reviewedBy.getName())
 				.build();
 	}
 }

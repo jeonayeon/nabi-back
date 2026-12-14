@@ -94,6 +94,9 @@ public class AiCallLog {
 
 	@Column(name = "resolved_at")
 	private LocalDateTime resolvedAt;
+	
+	@Column(name = "admin_memo")
+	private String adminMemo;
 
 	// DB 기본값(DEFAULT)과 같은 값을 저장 직전에 채움. 비워 둔 채 저장해도 NOT NULL 오류가 나지 않음
 	@PrePersist
@@ -121,6 +124,8 @@ public class AiCallLog {
 				.errorMessage(errorMessage)
 				.resolvedBy(resolvedBy == null ? null : resolvedBy.getMemberId())
 				.resolvedAt(resolvedAt)
+				.aiFnName(aiFn == null ? null : aiFn.getName())
+				.memberName(member == null ? null : member.getName())
 				.build();
 	}
 }
