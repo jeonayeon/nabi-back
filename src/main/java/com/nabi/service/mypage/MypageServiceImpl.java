@@ -94,6 +94,7 @@ public class MypageServiceImpl implements MypageService {
 						.schoolId(s.getSchoolId())
 						.name(s.getName())
 						.schoolLevel(s.getSchoolLevel())
+						.schoolType(s.getSchoolType())
 						.region(s.getRegion())
 						.build())
 				.collect(Collectors.toList());

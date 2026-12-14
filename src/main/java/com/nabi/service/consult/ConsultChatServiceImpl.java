@@ -16,6 +16,7 @@ import com.nabi.dto.ConsultMessageDto;
 import com.nabi.entity.Consult;
 import com.nabi.entity.ConsultMessage;
 import com.nabi.entity.ConsultSummary;
+import com.nabi.entity.School;
 import com.nabi.repository.ConsultMessageRepository;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.ConsultSummaryRepository;
@@ -151,6 +152,11 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 				.orElse(""));
 		// 제목
 		result.put("title", consult.getTitle());
+		
+		// 고교 유형 - 상단 정보 줄에 표시 (학교 없으면 null)
+		School school = consult.getMember().getSchool();
+		result.put("schoolType", school == null ? null : school.getSchoolType());		
+		
 		
 		// 7. 이어지는 대화 - 1턴은 question + report 따로 그림
 		List<Map<String, Object>> messages = new ArrayList<>();
@@ -345,6 +351,12 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		body.put("mocks", mocks);
 		body.put("record", record);
 		body.put("target", target);
+		// 고교 유형·지역 - 회원이 가입할 때 고른 학교 정보 (학교가 없으면 null → Python에서 일반고로 처리)
+		School school = consult.getMember().getSchool();
+		body.put("schoolType", school == null ? null : school.getSchoolType());
+		body.put("schoolRegion", school == null ? null : school.getRegion());
+		// 학교 이름 - 특목고 안에서 과학고·외고·예고 등을 구분하려고
+		body.put("schoolName", school == null ? null : school.getName());		
 		return body;
 	}
 	
