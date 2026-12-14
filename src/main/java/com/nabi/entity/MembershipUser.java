@@ -60,7 +60,7 @@ public class MembershipUser {
 	@Column(name = "next_pay_at")
 	private LocalDateTime nextPayAt;
 
-	@ColumnDefault("'FREE'")
+	@ColumnDefault("'SUCCESS'")
 	@Column(name = "status", length = 20, nullable = false)
 	private String status;
 
@@ -115,6 +115,8 @@ public class MembershipUser {
 				.nextMembershipId(nextMembership == null ? null : nextMembership.getMembershipId())
 				.createdAt(createdAt)
 				.updatedAt(updatedAt)
+				.memberName(member == null ? null : member.getName())
+				.membershipPrice(membership == null ? null : membership.getPrice())
 				.build();
 	}
 }

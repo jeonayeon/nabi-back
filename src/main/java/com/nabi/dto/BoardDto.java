@@ -3,6 +3,8 @@ package com.nabi.dto;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import org.springframework.format.annotation.DateTimeFormat;
+
 import com.nabi.entity.Board;
 import com.nabi.entity.Member;
 
@@ -30,7 +32,10 @@ public class BoardDto {
 	private String filePath;
 	
 	// 추가
+	@DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
 	private LocalDate startDate;
+
+	@DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
 	private LocalDate endDate;
 
 	public Board toEntity() {

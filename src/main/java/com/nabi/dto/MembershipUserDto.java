@@ -32,6 +32,10 @@ public class MembershipUserDto {
 	private Long nextMembershipId;
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
+	
+	// 추가
+	private String memberName;
+	private Integer membershipPrice;
 
 	public MembershipUser toEntity() {
 		return MembershipUser.builder()
