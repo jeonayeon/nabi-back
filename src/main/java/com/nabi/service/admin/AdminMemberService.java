@@ -14,4 +14,8 @@ public interface AdminMemberService {
 
 	// 2. 
 	MemberDto memberDetail(Long memberId) throws Exception;
+	
+	// 3.
+	Long memberSuspend(Long memberId) throws Exception;
+	Long memberUnSuspend(Long memberId) throws Exception;
 }

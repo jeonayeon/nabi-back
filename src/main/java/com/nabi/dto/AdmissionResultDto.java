@@ -35,6 +35,7 @@ public class AdmissionResultDto {
 	
 	// 추가
 	private String memberName;
+	private String reviewedByName;
 
 	public AdmissionResult toEntity() {
 		return AdmissionResult.builder()

@@ -35,6 +35,10 @@ public class AiCallLogDto {
 	private String errorMessage;
 	private Long resolvedBy;
 	private LocalDateTime resolvedAt;
+	
+	// 추가
+	private String aiFnName;
+	private String memberName;
 
 	public AiCallLog toEntity() {
 		return AiCallLog.builder()

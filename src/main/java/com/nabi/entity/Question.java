@@ -122,6 +122,7 @@ public class Question {
 	public void prePersist() {
 		if (isActive == null) isActive = true;
 	}
+	
 
 	public QuestionDto toDto() {
 		return QuestionDto.builder()
@@ -150,6 +151,8 @@ public class Question {
 				.hint3(hint3)
 				.choices(choices)
 				.parentQuestionId(parentQuestion == null ? null : parentQuestion.getQuestionId())
+				.schoolName(school == null ? null : school.getName())
+				.subjectName(subjectCode == null ? null : subjectCode.getName())
 				.build();
 	}
 }

@@ -8,6 +8,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -20,7 +21,7 @@ import com.nabi.config.jwt.JwtAuthorizationFilter;
 import com.nabi.config.oauth.OAuth2SuccessHandler;
 import com.nabi.config.oauth.PrincipalOAuth2UserService;
 import com.nabi.repository.MemberRepository;
-
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 
 
 // 8. SecurityConfig : 총 경비 규칙서, 지금까지 만든 모든 필터/핸들러/서비스를 한데 묶는 설정
@@ -98,6 +99,10 @@ public class SecurityConfig {
 		    // 문제풀이 관련 API 로그인 필수
 		    .antMatchers("/api/problems/**")
 		    .authenticated()
+		    
+		    // 업로드 파일 접근 허용
+		    .antMatchers("/dupload/**")
+		    .permitAll()
 
 		    // 나머지 API 기존 접근 정책 유지
 		    .anyRequest()
@@ -121,6 +126,14 @@ public class SecurityConfig {
     @Bean
     public BCryptPasswordEncoder encoderPassword() {
        return new BCryptPasswordEncoder();
+    }
+    
+    
+    
+    
+    @Bean
+    public WebSecurityCustomizer webSecurityCustomizer() {
+        return (web) -> web.ignoring().antMatchers("/dupload/**");
     }
     
 }

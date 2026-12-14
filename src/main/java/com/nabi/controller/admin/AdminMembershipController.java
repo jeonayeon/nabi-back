@@ -7,10 +7,12 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.dto.MembershipUserDto;
 import com.nabi.service.admin.AdminMembershipService;
+import com.nabi.util.PageInfo;
 
 @RestController
 public class AdminMembershipController {
@@ -22,14 +24,16 @@ public class AdminMembershipController {
 	
 	// 1. 
 	@PostMapping("/admin/membershipList")
-	public ResponseEntity<Map<String, Object>> membershipList() {
+	public ResponseEntity<Map<String, Object>> membershipList(@RequestParam(name="page", defaultValue="1") int page) throws Exception {
 		
 		Map<String, Object> result = new HashMap<>();
 		
 		try {
-			List<MembershipUserDto> membershipList = adminMembershipService.membershipList();
+			List<MembershipUserDto> membershipList = adminMembershipService.membershipList(page);
+			PageInfo pageInfo = adminMembershipService.membershipPageInfo(page);
 			
 			result.put("membershipList", membershipList);
+			result.put("pageInfo", pageInfo);
 			
 			return ResponseEntity.ok(result);
 		} catch (Exception e) {

@@ -56,4 +56,27 @@ public class AdminCertController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+	
+	
+	// 3. 
+	@PostMapping("/admin/certApprove")
+	public ResponseEntity<Long> certApprove(@RequestParam(name="proofId") Long proofId) throws Exception {
+		
+		try {
+			return ResponseEntity.ok(adminCertService.certApprove(proofId));
+		} catch (Exception e) {
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/admin/certReject")
+	public ResponseEntity<Long> certReject(@RequestParam(name="proofId") Long proofId,
+										   @RequestParam(name="rejectReason") String rejectReason) throws Exception {
+		
+		try {
+			return ResponseEntity.ok(adminCertService.certReject(proofId, rejectReason));
+		} catch (Exception e) {
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 }

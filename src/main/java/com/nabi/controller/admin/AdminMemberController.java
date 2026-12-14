@@ -62,4 +62,29 @@ public class AdminMemberController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+	
+	
+	
+	// 3. 이용 정지와 정지 해제
+	@PostMapping("/admin/memberSuspend")
+	public ResponseEntity<Long> memberSuspend(@RequestParam(name="memberId") Long memberId) {
+		
+		try {
+			return ResponseEntity.ok(adminMemberService.memberSuspend(memberId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/admin/memberUnSuspend")
+	public ResponseEntity<Long> memberUnSuspend(@RequestParam(name="memberId") Long memberId) {
+		
+		try {
+			return ResponseEntity.ok(adminMemberService.memberUnSuspend(memberId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 }

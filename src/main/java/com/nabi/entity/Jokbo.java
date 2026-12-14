@@ -133,6 +133,8 @@ public class Jokbo {
 				.rewardPoint(rewardPoint)
 				.fileName(fileName)
 				.hasGrading(hasGrading)
+				.uploaderName(member == null ? null : member.getName())
+				.schoolName(school == null ? null : school.getName())
 				.build();
 	}
 }

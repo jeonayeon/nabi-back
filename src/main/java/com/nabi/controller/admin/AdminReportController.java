@@ -57,5 +57,19 @@ public class AdminReportController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+	
+	
+	// 3. 
+	@PostMapping("/admin/reportAnswer")
+	public ResponseEntity<Long> reportAnswer(@RequestParam(name="reportId") Long reportId,
+											 @RequestParam(name="answer") String answer) {
+		
+		try {
+			return ResponseEntity.ok(adminReportService.reportAnswer(reportId, answer));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 
 }

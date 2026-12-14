@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import com.nabi.dto.MembershipUserDto;
 import com.nabi.entity.MembershipUser;
 import com.nabi.repository.MembershipUserRepository;
+import com.nabi.util.PageInfo;
 
 @Service
 public class AdminMembershipServiceImpl implements AdminMembershipService {
@@ -16,10 +17,11 @@ public class AdminMembershipServiceImpl implements AdminMembershipService {
 	@Autowired
 	private MembershipUserRepository membershipUserRepository;
 	
+	private static final int PAGE_SIZE = 10;
 	
 	// 1. 
 	@Override
-	public List<MembershipUserDto> membershipList() throws Exception {
+	public List<MembershipUserDto> membershipList(int page) throws Exception {
 		
 	    List<MembershipUser> membershipList = membershipUserRepository.findAll();
 
@@ -28,4 +30,13 @@ public class AdminMembershipServiceImpl implements AdminMembershipService {
 	            .collect(Collectors.toList());
 	}
 
+
+	@Override
+	public PageInfo membershipPageInfo(int page) throws Exception {
+		
+		long totalCount = membershipUserRepository.count();
+		return PageInfo.of(page, PAGE_SIZE, totalCount);
+	}
+
+	
 }

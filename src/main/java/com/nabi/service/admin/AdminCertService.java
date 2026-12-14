@@ -7,8 +7,15 @@ import com.nabi.util.PageInfo;
 
 public interface AdminCertService {
 	
+	// 1.
 	List<AdmissionResultDto> certList(int page) throws Exception;
 	PageInfo certPageInfo(int page) throws Exception;
+	
+	// 2. 
 	AdmissionResultDto certDetail(Long proofId) throws Exception;
+	
+	// 3.
+	Long certApprove(Long proofId) throws Exception;
+	Long certReject(Long proofId, String rejectReason) throws Exception;
 
 }

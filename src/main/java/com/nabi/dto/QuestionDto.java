@@ -42,6 +42,12 @@ public class QuestionDto {
 	private String hint3;
 	private String choices;
 	private Long parentQuestionId;
+	
+	// 추가
+	private String schoolName;
+	private String subjectName;
+	
+	
 
 	public Question toEntity() {
 		return Question.builder()
