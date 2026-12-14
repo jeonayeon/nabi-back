@@ -53,6 +53,9 @@ public class JokboAnswer {
 	@Column(name = "mistake", columnDefinition = "TEXT")
 	private String mistake;
 
+	private String mistakeDetail;   // 구체적인 틀린 이유 (AI 분석)
+	private String mistakeFix;      // 그 유형에서 고치는 법 (AI 분석)
+	
 	@CreationTimestamp
 	@Column(name = "created_at", nullable = false)
 	private LocalDateTime createdAt;

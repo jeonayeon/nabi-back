@@ -257,14 +257,48 @@ public class JokboController {
 		}
 	}
 	
-	// 경향 분석 테스트용 - 관리자 승인 만들면 지움
-	@PostMapping("/jokbo/analyze/{jokboId}")
-	public ResponseEntity<Object> analyzeJokbo(@PathVariable Long jokboId) {
+	// 경향 새로고침 - 분석 안 된 승인 족보 분석
+	@PostMapping("/jokbo/analyze/pending")
+	public ResponseEntity<Object> analyzePending(
+			@AuthenticationPrincipal PrincipalDetails principal) {
 		try {
-			return ResponseEntity.ok(jokboService.analyzeJokbo(jokboId));
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(jokboService.analyzePending(memberId));
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(e.getMessage());
 		}
 	}	
+	
+	// 출제 · 오답 경향 - subject: 과목 코드(MATH 등), grade: 학년, exam: "2-FINAL" (둘 다 없으면 전체)
+	@GetMapping("/jokbo/trend")
+	public ResponseEntity<Object> trendJokbo(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestParam("subject") String subject,
+			@RequestParam(name = "grade", required = false) Integer grade,
+			@RequestParam(name = "exam", required = false) String exam) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(jokboService.trend(memberId, subject, grade, exam));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(e.getMessage());
+		}
+	}
+	
+	// 족보 답지 이미지 - 산 사람 · 올린 사람만, 없으면 400 + "답지가 없는 족보예요"
+	@GetMapping("/jokbo/answers/{jokboId}")
+	public ResponseEntity<Object> answerImage(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable("jokboId") Long jokboId) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok()
+				.contentType(MediaType.IMAGE_PNG)
+				.body(jokboService.answerImage(memberId, jokboId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(e.getMessage());
+		}
+	}
 }
