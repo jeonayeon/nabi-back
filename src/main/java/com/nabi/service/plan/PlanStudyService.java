@@ -1,5 +1,6 @@
 package com.nabi.service.plan;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -30,4 +31,9 @@ public interface PlanStudyService {
 	// 학습 마치기: 처음 풀기에서 맞히지 못한 예제를 오답노트(wrong_note)에 넣는다. 다시 풀어 맞힌 문제는 RESOLVED.
 	// 이미 넣은 문제는 새로 넣지 않고 상태·다시 푼 횟수만 맞춘다. 팀원의 오답노트 저장(WrongNoteSaveService)과는 따로 동작한다
 	Map<String, Object> saveWrongNotes(Long memberId, Long studyId) throws Exception;
+	//할 일 날짜 바꾸기
+	void changeStudyDay(Long memberId, Long studyId, LocalDate day) throws Exception;
+	//플랜에서 제거하기
+	void deleteStudy(Long memberId, Long studyId) throws Exception;
+	
 }

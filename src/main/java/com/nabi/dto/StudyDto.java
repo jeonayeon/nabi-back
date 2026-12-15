@@ -32,6 +32,7 @@ public class StudyDto {
 	private String steps;
 	private String memo;
 	private Boolean checked;
+	private Boolean hasProblem;
 	private LocalDateTime checkedAt;
 	private Long sourceSuggestId;
 	private LocalDateTime createdAt;
@@ -53,6 +54,7 @@ public class StudyDto {
 				.steps(steps)
 				.memo(memo)
 				.checked(checked)
+				.hasProblem(hasProblem)
 				.checkedAt(checkedAt)
 				.sourceSuggest(sourceSuggestId == null ? null : PlanSuggestion.builder().suggestId(sourceSuggestId).build())
 				.createdAt(createdAt)

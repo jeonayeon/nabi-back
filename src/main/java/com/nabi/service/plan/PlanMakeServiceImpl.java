@@ -138,6 +138,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		cardOut.remove("plan");                                   // 문제 설계는 화면에 안 보낸다
 		out.put("concept", cardOut);
 		out.put("created", created);
+		// [끝난 플랜] 문제를 풀 수 있는지: 진행 중이거나, 끝났어도 이미 만든 문제가 있으면 (끝난 플랜은 새 문제를 만들지 않는다)
+		out.put("canPractice", "ACTIVE".equals(study.getPlan().getStatus())
+				|| em.createQuery("select count(p) from StudyProblem p where p.study.studyId = :sid and p.origin = 'EXAMPLE'", Long.class)
+						.setParameter("sid", studyId).getSingleResult() > 0);
 		return out;
 	}
 
@@ -157,6 +161,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			Study study = suggestStudy(studyId);
 			PlanSuggestion ps = freshSuggest(study);
 			if (ps.getConceptCreatedAt() != null) return null;
+			// [끝난 플랜] 이미 만든 개념은 볼 수 있지만, 끝난 플랜에서 AI로 새로 만들지는 않는다
+			if (!"ACTIVE".equals(study.getPlan().getStatus())) throw new IllegalArgumentException("끝난 플랜이라 새로 학습할 수 없어요");
 			String planType = study.getPlan().getPlanType();
 			String code = study.getSubjectPlan().getSubjectCode().getSubjectCode();
 			Member m = study.getPlan().getMember();
@@ -1704,6 +1710,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 			Map<String, Object> item = itemsOf.getOrDefault(s.code, new HashMap<>()).get(s.itemKey);
 			String title;
+			boolean hasProblem = false;                                      // 문제풀이가 있는 할 일인지 (동사가 "풀기"이고 시험 직전 복습이 아닐 때)
 			if (s.itemKey.isEmpty()) {
 				title = SUBJECT_NAME.get(s.code) + " 공부";
 			} else {
@@ -1712,6 +1719,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				String verb = lv instanceof Map ? text(((Map<?, ?>) lv).get("verb")) : "";
 				if (label.isEmpty()) label = item == null ? s.itemKey : text(item.get("name"));
 				if (verb.isEmpty()) verb = (item != null && "LECTURE".equals(text(item.get("itemType")))) ? "듣기" : "정리";
+				hasProblem = "풀기".equals(verb) && !"FINAL_CHECK".equals(s.kind);
 				String shown = s.piece != null ? s.piece : s.range;
 				String tail = "FINAL_CHECK".equals(s.kind) ? " 복습" : (shown.isEmpty() ? "" : " " + shown) + " " + verb;
 				if (label.length() + tail.length() > 30) {                       // 30자를 넘으면 이름을 줄인다
@@ -1724,6 +1732,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			row.put("itemKey", s.itemKey.isEmpty() ? null : s.itemKey);
 			row.put("itemType", item == null ? null : item.get("itemType"));
 			row.put("title", title);
+			row.put("hasProblem", hasProblem);
 			row.put("minutes", s.minutes);
 			row.put("fixed", s.fixed);
 			row.put("groupKey", s.itemKey.isEmpty() ? null : slotKey(s));   // 할 일 설명(이유·태그·단계)을 같이 쓰는 묶음: 과목|구간|항목
@@ -2128,6 +2137,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 							.plan(plan)
 							.subjectPlan(spByCode.get(code))
 							.category(slot.get("itemType") == null ? null : text(slot.get("itemType")))
+							.hasProblem(Boolean.TRUE.equals(slot.get("hasProblem")))
 							.title(text(slot.get("title")))
 							.studyDate(d)
 							.estMinutes(intOf(slot.get("minutes")))

@@ -48,6 +48,19 @@ public class JeongsiPlanController {
 		}
 	}
 
+	// 월간 보기: date가 속한 달 (응답은 주간과 같고 monthStart/monthEnd가 더 있다)
+	@GetMapping("/jeongsiPlaner/month")
+	public ResponseEntity<Map<String, Object>> month(
+			@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+		try {
+			return ResponseEntity.ok(planService.month(principalDetails.getMember().getMemberId(), PLAN_TYPE, date));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+
 	@GetMapping("/jeongsiPlaner/isActive")
 	public ResponseEntity<Boolean> isActive(@AuthenticationPrincipal PrincipalDetails principalDetails) {
 		try {

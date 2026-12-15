@@ -113,6 +113,7 @@ public class PlanQueryRepository {
 		
 		return jpaQueryFactory.update(plan)
 		               .set(plan.status, "END")
+		               .set(plan.completedAt, LocalDateTime.now())   // [플랜 끝내기] 끝낸 날: 종료 요약의 진행 일수에 쓴다
 		               .where(plan.member.memberId.eq(memberId).and(plan.planId.eq(planId)).and(plan.planType.eq(type)))
 		               .execute();
 	}
@@ -173,6 +174,7 @@ public class PlanQueryRepository {
 		Tuple t = jpaQueryFactory
 				.select(study.studyId,
 						study.category,
+						study.hasProblem,
 						study.subjectPlan.subjectCode.subjectCode,
 						study.checked,
 						study.title,
@@ -204,6 +206,7 @@ public class PlanQueryRepository {
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("studyId", t.get(study.studyId));
 		result.put("category", t.get(study.category));
+		result.put("hasProblem", t.get(study.hasProblem));
 		result.put("subject", t.get(study.subjectPlan.subjectCode.subjectCode));
 		result.put("checked", t.get(study.checked));
 		result.put("title", t.get(study.title));
