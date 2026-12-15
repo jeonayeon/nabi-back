@@ -1,5 +1,6 @@
 package com.nabi.service.admin;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -54,6 +55,21 @@ public class AdminReportServiceImpl implements AdminReportService {
 		Report report = reportRepository.findById(reportId).orElseThrow(()->new Exception("존재하지 않는 신고건입니다."));
 		
 		return report.toDto();
+	}
+
+	// 3. 
+	@Override
+	public Long reportAnswer(Long reportId, String answer) throws Exception {
+		
+		Report report = reportRepository.findById(reportId).orElseThrow(()->new Exception("존재하지 않는 신고건입니다."));
+		
+		report.setAnswer(answer);
+		report.setAnsweredAt(LocalDateTime.now());
+		report.setStatus("DONE");
+		
+		reportRepository.save(report);
+		
+		return report.getReportId();
 	}
 
 }

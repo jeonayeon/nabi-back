@@ -9,5 +9,13 @@ import com.nabi.util.PageInfo;
 
 public interface AdminMemberService {
 
+	// 1. 
 	List<MemberDto> memberList(String keyword, String schoolLevel, String membership, String status, PageInfo pageInfo) throws Exception;
+
+	// 2. 
+	MemberDto memberDetail(Long memberId) throws Exception;
+	
+	// 3.
+	Long memberSuspend(Long memberId) throws Exception;
+	Long memberUnSuspend(Long memberId) throws Exception;
 }

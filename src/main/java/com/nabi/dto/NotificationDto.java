@@ -32,6 +32,10 @@ public class NotificationDto {
 	private LocalDateTime scheduledAt;
 	private String status;
 
+	// 추가
+	private String sendName;
+	private String recvName;
+	
 	public Notification toEntity() {
 		return Notification.builder()
 				.notiId(notiId)

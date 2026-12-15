@@ -60,19 +60,19 @@ public class AdminNoticeController {
 	}
 	
 	
-//	// 3. 
-//	@PostMapping("/admin/boardRegist")
-//	public ResponseEntity<Long> boardRegist(BoardDto boardDto,
-//										@RequestParam(name="dfile", required=false) MultipartFile dfile) {
-//		
-//		try {
-//			Integer num = adminNoticeService.boardRegist(boardDto, dfile);
-//			return ResponseEntity.ok(num);
-//		} catch (Exception e) {
-//			e.printStackTrace();
-//			return ResponseEntity.badRequest().body(null);
-//		}
-//	}
+	// 3. 
+	@PostMapping("/admin/boardRegist")
+	public ResponseEntity<Long> boardRegist(BoardDto boardDto,
+										@RequestParam(name="dfile", required=false) MultipartFile dfile) {
+		
+		try {
+			Long num = adminNoticeService.boardRegist(boardDto, dfile);
+			return ResponseEntity.ok(num);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 	
 
 }

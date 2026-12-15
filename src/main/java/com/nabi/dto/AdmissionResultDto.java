@@ -35,7 +35,13 @@ public class AdmissionResultDto {
 	
 	// 추가
 	private String memberName;
-
+	private String reviewedByName;
+	
+	private Boolean enrolled;
+	private String track;
+	private String admPeriod;
+	
+	
 	public AdmissionResult toEntity() {
 		return AdmissionResult.builder()
 				.proofId(proofId)
@@ -54,6 +60,9 @@ public class AdmissionResultDto {
 				.reviewedBy(reviewedBy == null ? null : Member.builder().memberId(reviewedBy).build())
 				.reviewedAt(reviewedAt)
 				.createdAt(createdAt)
+				.track(track)
+				.admPeriod(admPeriod)
+				.enrolled(enrolled)
 				.build();
 	}
 }

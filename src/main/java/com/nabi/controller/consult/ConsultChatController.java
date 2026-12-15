@@ -2,8 +2,11 @@ package com.nabi.controller.consult;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,17 +25,27 @@ public class ConsultChatController {
 	@Autowired
 	private ConsultChatService consultChatService;
 	
+	// 지금 첫 답변을 만들고 있는 상담 번호들 - 같은 상담 동시 요청 막기 (돈 두 번 방지)
+	private final Set<Long> making = ConcurrentHashMap.newKeySet();
+	
+	
 	// 첫 상담 답변 - 상담 화면 들어오면 호출
 	@PostMapping("/consult/report/{consultId}")
 	public ResponseEntity<Map<String, Object>> consultReport(
 			@AuthenticationPrincipal PrincipalDetails principal, 
 			@PathVariable Long consultId) {
+		// 이미 만드는 중이면 바로 409 - 프론트가 잠시 뒤 다시 물어봄
+		if(!making.add(consultId)) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).build();
+		}
 		try {
 			Long memberId = principal.getMember().getMemberId();
 			return ResponseEntity.ok(consultChatService.makeReport(memberId, consultId));
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().build();
+		} finally {
+			making.remove(consultId); // 성공이든 실패든 끝나면 빼기
 		}
 	}
 	

@@ -64,6 +64,10 @@ dependencies {
 	
 	// PDF 파일 검증 및 페이지 수 확인
 	implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+	
+	// 메일 발송 라이브러리
+	implementation 'org.springframework.boot:spring-boot-starter-mail'
+	
 }
 
 tasks.named('test') {

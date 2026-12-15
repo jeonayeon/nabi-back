@@ -3,20 +3,32 @@ package com.nabi.service.auth;
 import java.io.File;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.Message;
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.SchoolDto;
 import com.nabi.entity.EmailVerification;
 import com.nabi.entity.Member;
+import com.nabi.entity.Notification;
 import com.nabi.repository.EmailVerificationRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.repository.NotificationRepository;
 import com.nabi.repository.SchoolRepository;
+import com.nabi.repository.fcm.FCMRepository;
+
+
 
 
 @Service
@@ -34,9 +46,22 @@ public class MemberServiceImpl implements MemberService {
 	@Autowired
 	private SchoolRepository schoolRepository;
 	
-	
+    @Autowired
+    private JavaMailSender mailSender;
+    
 	@Value("${pupload}")
 	private String pupload;
+	
+    @Autowired
+    private FCMRepository fcmRepository;
+    
+    @Autowired
+    private NotificationRepository notificationRepository;
+	
+    @Autowired
+    private FirebaseMessaging firebaseMessaging;
+    
+
 	
 	
 	
@@ -78,12 +103,12 @@ public class MemberServiceImpl implements MemberService {
 		
 		System.out.println("인증번호: " + code); // 일단 인증번호가 뭔지 알아야하니까...
 		
-//		try {
-//			sendVerificationEmail(email, code);
-//		} catch (Exception e) {
-//			e.printStackTrace();
-//			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
-//		}
+		try {
+			sendVerificationEmail(email, code);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
+		}
 		
 		
 		EmailVerification emailVerification = new EmailVerification();
@@ -135,12 +160,12 @@ public class MemberServiceImpl implements MemberService {
 		
 		System.out.println("인증번호: " + code); // 일단 인증번호가 뭔지 알아야하니까...
 		
-//		try {
-//			sendVerificationEmail(email, code);
-//		} catch (Exception e) {
-//			e.printStackTrace();
-//			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
-//		}
+		try {
+			sendVerificationEmail(email, code);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return false;  // 메일 발송에 실패하면 DB 저장없이 바로 false
+		}
 		
 		
 		EmailVerification emailVerification = new EmailVerification();
@@ -190,7 +215,81 @@ public class MemberServiceImpl implements MemberService {
 
 
 	
+    // 이메일 발송 메서드
+    private void sendVerificationEmail(String email, String code) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(email);
+        message.setSubject("[나비] 이메일 인증번호 안내");
+        message.setText("인증번호는 [" + code + "] 입니다. 5분 이내에 입력해주세요.");
+        mailSender.send(message);
+    }
+
+	
 	
 	
 	// 4. FCM 토큰 관련
+	//   1) (로그인 하자마자) FCM 토큰 등록 -> 로그인할 때마다 최신 토큰으로 업데이트
+	@Override
+	public void setFcmToken(Long memberId, String fcmToken) throws Exception {
+	
+		fcmRepository.updateFcmToken(memberId, fcmToken);
+		
+	}
+	
+	//   2) 알림 목록
+	@Override
+	public List<NotificationDto> fcmNoticeList(Long memberId) throws Exception {
+		
+		List<Notification> fcmNoticeList = notificationRepository.findByMemberMemberIdOrderByCreatedAtDesc(memberId);
+		
+		return fcmNoticeList.stream().map(Notification::toDto).collect(Collectors.toList());
+	}
+
+	
+	//   3) 알림 발송 및 DB 저장 (각자 컨트롤러 + 서비스)
+	@Override
+	public void firebaseSendMessage(NotificationDto notificationDto) throws Exception {
+		
+		Member member = memberRepository.findById(notificationDto.getMemberId()).orElseThrow(()->new Exception("알림 수신자 오류"));
+		String fcmToken = member.getFcmToken();
+		if (fcmToken == null || fcmToken.isEmpty()) throw new Exception("fcmToken 없음");
+		
+		Notification notification = notificationDto.toEntity();
+		notificationRepository.save(notification);
+		
+		com.google.firebase.messaging.Notification noti = com.google.firebase.messaging.Notification.builder()   // 필드명이 겹치니까 구글껀 풀네임으로!
+																									.setTitle(notificationDto.getTitle())
+																									.setBody(notificationDto.getContent())
+																									.build();
+		
+		Message message = Message.builder()
+								 .setToken(fcmToken)
+								 .setNotification(noti)
+								 //.putData("sendName", notificationDto.getSendName())
+								 //.putData("recvName", notificationDto.getRecvName())
+								 .putData("notiId", notificationDto.getNotiId() == null ? "" : notificationDto.getNotiId()+"")
+								 .build();
+		
+		try {
+			firebaseMessaging.send(message);
+		} catch (FirebaseMessagingException e) {
+			e.printStackTrace();
+		}
+		
+	}
+	
+	//   4) 알림 확인
+	@Override
+	public void fcmNoticeConfirm(Long notiId) throws Exception {
+		
+		fcmRepository.updateFcmConfirm(notiId);
+		
+	}
+	
+	//   5) 미확인 알림 갯수
+	@Override
+	public Integer fcmNoticeCount(Long memberId) throws Exception {
+		
+		return notificationRepository.countByMemberMemberIdAndIsReadFalse(memberId);
+	}
 }

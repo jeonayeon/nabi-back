@@ -54,7 +54,21 @@ public class JokboItem {
 
 	@Column(name = "answer", columnDefinition = "TEXT")
 	private String answer;
+	
+	// 문항이 있는 쪽 (file_name 순서, 1부터)
+	@Column(name = "page_no")
+	private Integer pageNo;
 
+	// 그 쪽 안 문항 영역 {"x":..,"y":..,"width":..,"height":..} 0~1 비율 (JSON 문자열)
+	@Column(name = "image_region", columnDefinition = "JSON")
+	private String imageRegion;
+
+	@Column(name = "unit_name", length = 200)
+	private String unitName;     // 단원 (AI 분류)
+
+	private Integer difficulty;  // 난이도 1~5 (AI 분류)
+	
+	
 	public JokboItemDto toDto() {
 		return JokboItemDto.builder()
 				.itemId(itemId)

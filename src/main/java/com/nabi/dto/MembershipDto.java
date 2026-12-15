@@ -22,6 +22,8 @@ public class MembershipDto {
 	private Integer monthlyCredits;
 	private Boolean isUse;
 	private LocalDateTime updatedAt;
+	
+
 
 	public Membership toEntity() {
 		return Membership.builder()

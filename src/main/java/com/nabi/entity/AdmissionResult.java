@@ -94,8 +94,22 @@ public class AdmissionResult {
 	public void prePersist() {
 		if (verificationStatus == null) verificationStatus = "PENDING";
 		if (couponStatus == null) couponStatus = "WAIT";
+		if (enrolled == null) enrolled = false;
 	}
 
+	// 지원 시기: SUSI(수시) / JEONGSI(정시)
+	@Column(name = "adm_period", length = 10, nullable = false)
+	private String admPeriod;
+
+	// 계열: 마이페이지 목표 학교에서 쓰는 값과 동일
+	@Column(name = "track", length = 20, nullable = false)
+	private String track;
+
+	// 이 학교에 등록할지 여부
+	@Column(name = "enrolled", nullable = false)
+	private Boolean enrolled;
+	
+	
 	public AdmissionResultDto toDto() {
 		return AdmissionResultDto.builder()
 				.proofId(proofId)
@@ -114,7 +128,10 @@ public class AdmissionResult {
 				.reviewedBy(reviewedBy == null ? null : reviewedBy.getMemberId())
 				.reviewedAt(reviewedAt)
 				.createdAt(createdAt)
-				.memberName(member == null ? null : member.getName())
+				.reviewedByName(reviewedBy == null ? null : reviewedBy.getName())
+				.admPeriod(admPeriod)
+				.track(track)
+				.enrolled(enrolled)
 				.build();
 	}
 }

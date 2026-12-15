@@ -36,6 +36,10 @@ public class JokboDto {
 	private Integer rewardPoint;
 	private String fileName;
 	private Boolean hasGrading;
+	
+	// 추가
+	private String uploaderName;
+	private String schoolName;
 
 	public Jokbo toEntity() {
 		return Jokbo.builder()

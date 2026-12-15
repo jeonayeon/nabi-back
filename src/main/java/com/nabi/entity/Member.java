@@ -155,6 +155,7 @@ public class Member {
 				.providerId(providerId)
 				.fcmToken(fcmToken)
 				.notificationSettings(notificationSettings)
+				.schoolName(school == null ? null : school.getName())
 				.build();
 	}
 	

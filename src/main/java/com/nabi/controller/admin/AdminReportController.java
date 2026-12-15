@@ -14,6 +14,8 @@ import com.nabi.dto.ReportDto;
 import com.nabi.service.admin.AdminReportService;
 import com.nabi.util.PageInfo;
 
+
+
 @RestController
 public class AdminReportController {
 	
@@ -50,6 +52,20 @@ public class AdminReportController {
 		
 		try {
 			return ResponseEntity.ok(adminReportService.reportDetail(reportId));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	
+	// 3. 
+	@PostMapping("/admin/reportAnswer")
+	public ResponseEntity<Long> reportAnswer(@RequestParam(name="reportId") Long reportId,
+											 @RequestParam(name="answer") String answer) {
+		
+		try {
+			return ResponseEntity.ok(adminReportService.reportAnswer(reportId, answer));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

@@ -4,13 +4,17 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.nabi.auth.PrincipalDetails;
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.SchoolDto;
+import com.nabi.entity.Member;
 import com.nabi.service.auth.MemberService;
 
 
@@ -155,5 +159,70 @@ public class MemberController {
 		}
 	}
 	
-	// 4. 
+	// 4. FCM 토큰 관련
+	//   1) (로그인 하자마자) FCM 토큰 등록
+	@PostMapping("/member")
+	public ResponseEntity<MemberDto> userInfo(@AuthenticationPrincipal PrincipalDetails principalDetails,
+											  @RequestParam("fcmToken") String fcmToken) {
+		
+		try {
+			Member member = principalDetails.getMember();
+			memberService.setFcmToken(member.getMemberId(), fcmToken);
+			
+			return ResponseEntity.ok().build();
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	//   2) 알림 목록
+	@PostMapping("/member/fcmNoticeList")
+	public ResponseEntity<List<NotificationDto>> fcmNoticeList(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		
+		try {
+			Member member = principalDetails.getMember();
+			List<NotificationDto> fcmNoticeList = memberService.fcmNoticeList(member.getMemberId());
+
+			return ResponseEntity.ok(fcmNoticeList);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	//   3) 알림 발송 및 DB 저장 (각자 컨트롤러 + 서비스)
+	
+	//   4) 알림 확인
+	@PostMapping("/member/fcmNoticeConfirm")
+	public ResponseEntity<Boolean> fcmNoticeConfirm(@RequestParam("notiId") Long notiId) {
+		
+		try {
+			memberService.fcmNoticeConfirm(notiId);
+			
+			return ResponseEntity.ok(true);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	//   5) 미확인 알림 갯수
+	@PostMapping("/member/fcmNoticeCount") 
+	public ResponseEntity<Integer> fcmNoticeCount(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		
+		try {
+			Member member = principalDetails.getMember();
+			
+			return ResponseEntity.ok(memberService.fcmNoticeCount(member.getMemberId()));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	
+	
+	
+	
 }

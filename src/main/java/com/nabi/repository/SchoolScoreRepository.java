@@ -1,6 +1,7 @@
 package com.nabi.repository;
 
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,4 +16,6 @@ public interface SchoolScoreRepository extends JpaRepository<SchoolScore, Long> 
 	List<SchoolScore> findByMember_MemberIdOrderBySchoolGradeDescSemesterDesc(Long memberId);
 	// 수정, 삭제
 	Optional<SchoolScore> findByScoreIdAndMember_MemberId(Long socreId, Long memberId);
+
+	List<SchoolScore> findByMember_MemberIdIn(Collection<Long> memberIds);
 }

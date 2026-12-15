@@ -1,11 +1,11 @@
 package com.nabi.service.auth;
 
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.SchoolDto;
 
 public interface MemberService {
@@ -24,6 +24,12 @@ public interface MemberService {
 	MemberDto findPassword(String name, String email) throws Exception;
 	void changePassword(String loginId, String password) throws Exception;
 	
-	// 4. FCM 토큰 관련 
+	// 4. FCM 토큰 관련
+	void setFcmToken(Long memberId, String fcmToken) throws Exception;
+	List<NotificationDto> fcmNoticeList(Long memberId) throws Exception;
+    void firebaseSendMessage(NotificationDto notificationDto) throws Exception;
+	void fcmNoticeConfirm(Long notiId) throws Exception;
+	Integer fcmNoticeCount(Long memberId) throws Exception;
+
 
 }
