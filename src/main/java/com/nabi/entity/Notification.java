@@ -113,6 +113,8 @@ public class Notification {
 				.targetCondition(targetCondition)
 				.scheduledAt(scheduledAt)
 				.status(status)
+				.sendName(sender == null ? null : sender.getName())
+				.recvName(member == null ? null : member.getName())
 				.build();
 	}
 }
