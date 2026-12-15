@@ -21,7 +21,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.dto.AdmissionResultDto;
-import com.nabi.entity.AdmissionResult;
 import com.nabi.service.consult.ConsultStatsService;
 
 @RestController

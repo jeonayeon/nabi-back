@@ -47,8 +47,8 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 	private MemberRepository memberRepository;
 	@Autowired
 	private AdmissionResultRepository admissionResultRepository;
-	@Value("${aupload}")
-	private String aupload;
+	@Value("${dupload}")
+	private String dupload;
 	
 	
 	// 합격 결과 등록 - result[i] files[i]가 짝
@@ -119,7 +119,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		String saveName = school + "_" + result + "_" + memberId + "_" + time + ext;
 	
 		// aupload 폴더에 저장 - 처음엔 폴더가 없으니 만들기
-				File dir = new File(aupload);
+				File dir = new File(dupload);
 				if(!dir.exists()) dir.mkdirs();
 				file.transferTo(new File(dir, saveName));
 		// DB에는 파일 이름만
@@ -154,7 +154,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 			throw new Exception("캡처 파일이 없습니다");
 		}
 		
-		File file = new File(aupload, result.getCaptureFile());
+		File file = new File(dupload, result.getCaptureFile());
 		if(!file.exists()) throw new Exception("파일 없음");
 		
 		return file;
@@ -209,7 +209,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		if(file != null && !file.isEmpty()) {
 			String oldName = result.getCaptureFile();
 			result.setCaptureFile(saveFile(file, dto, memberId));
-			if(oldName != null) new File(aupload, oldName).delete();
+			if(oldName != null) new File(dupload, oldName).delete();
 		}
 		// save 없이 트랜잭션 끝날 때 UPDATE
 	}
@@ -220,7 +220,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		AdmissionResult result = myPending(memberId, proofId);
 		String fileName = result.getCaptureFile();
 		admissionResultRepository.delete(result);
-		if(fileName != null) new File(aupload, fileName).delete();
+		if(fileName != null) new File(dupload, fileName).delete();
 	}
 
 	
