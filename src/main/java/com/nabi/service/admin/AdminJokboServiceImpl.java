@@ -11,10 +11,12 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.JokboDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.entity.Jokbo;
 import com.nabi.entity.Member;
 import com.nabi.repository.JokboRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.PageInfo;
 
 
@@ -28,6 +30,9 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	
 	@Autowired
 	private MemberRepository memberRepository;
+	
+	@Autowired
+	private MemberService memberService;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -74,6 +79,16 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		jokbo.setReviewedAt(LocalDateTime.now());
 		jokboRepository.save(jokbo);
 		
+		// 알림 전송
+	    NotificationDto notiDto = new NotificationDto();
+	    notiDto.setMemberId(jokbo.getMember().getMemberId());
+	    notiDto.setTitle("족보 승인 반려");
+	    notiDto.setContent("업로드하신 족보가 반려되었습니다. 사유: " + rejectReason);
+	    notiDto.setCategory("JOKBO");
+	    notiDto.setSentAt(LocalDateTime.now());
+	    notiDto.setLinkUrl("/jokbo?jokboId=" + jokbo.getJokboId());
+	    memberService.firebaseSendMessage(notiDto);
+
 		return jokbo.getJokboId();
 	}
 
@@ -89,6 +104,16 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		member.setPoint(point);
 		jokboRepository.save(jokbo);
 		memberRepository.save(member);
+		
+		// 알림 전송
+	    NotificationDto notiDto = new NotificationDto();
+	    notiDto.setMemberId(jokbo.getMember().getMemberId());
+	    notiDto.setTitle("족보 승인 완료");
+	    notiDto.setContent("업로드하신 족보가 승인되었습니다.");
+	    notiDto.setCategory("JOKBO");
+	    notiDto.setSentAt(LocalDateTime.now());
+	    notiDto.setLinkUrl("/jokbo?jokboId=" + jokbo.getJokboId());
+	    memberService.firebaseSendMessage(notiDto);
 		
 		return jokbo.getJokboId();
 	}
