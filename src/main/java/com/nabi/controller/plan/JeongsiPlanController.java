@@ -159,13 +159,13 @@ public class JeongsiPlanController {
 	}
 
 	@PostMapping("/jeongsiPlaner/draft")
-	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body) {
-		try {
-			return ResponseEntity.ok(planMakeService.draft(body, PLAN_TYPE));
-		} catch(Exception e) {
-			e.printStackTrace();
-			return ResponseEntity.badRequest().body(null);
-		}
+	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body, @AuthenticationPrincipal PrincipalDetails principalDetails) {
+	    try {
+	      return ResponseEntity.ok(planMakeService.draft(body, principalDetails.getMember().getMemberId(), PLAN_TYPE));
+	    } catch (Exception e) {
+	        e.printStackTrace();
+	        return ResponseEntity.badRequest().body(null);
+	    }
 	}
 
 	@PostMapping("/jeongsiPlaner/confirm")

@@ -175,41 +175,49 @@ public class WrongNoteRetryServiceImpl
 	    return gradeWithAi(context);
 	}
 
-    // ========================================
-    // 5. 객관식 보기 번호 존재 여부
-    // ========================================
-    private boolean containsChoice(
-            JsonNode choices,
-            String answer
-    ) {
 
-        if (answer == null || answer.isBlank()) {
-            return false;
-        }
+	// ========================================
+	// 5. 객관식 보기 번호 존재 여부
+	// ========================================
+	private boolean containsChoice(
+	        JsonNode choices,
+	        String answer
+	) {
 
-        for (JsonNode choice : choices) {
+	    if (answer == null || answer.isBlank()) {
+	        return false;
+	    }
 
-            JsonNode no = choice.get("no");
+	    for (JsonNode choice : choices) {
 
-            if (no == null || no.isNull()) {
-                continue;
-            }
+	        // 기존 문제풀이 선택지 번호
+	        JsonNode no = choice.get("no");
 
-            if (!no.isIntegralNumber()
-                    && !no.isTextual()) {
+	        // 레벨테스트 선택지 번호
+	        if (no == null || no.isNull()) {
+	            no = choice.get("value");
+	        }
 
-                continue;
-            }
+	        if (no == null || no.isNull()) {
+	            continue;
+	        }
 
-            String choiceNo = no.asText().trim();
+	        if (!no.isIntegralNumber()
+	                && !no.isTextual()) {
 
-            if (choiceNo.equals(answer)) {
-                return true;
-            }
-        }
+	            continue;
+	        }
 
-        return false;
-    }
+	        String choiceNo = no.asText().trim();
+
+	        if (choiceNo.equals(answer.trim())) {
+	            return true;
+	        }
+	    }
+
+	    return false;
+	}
+
 
     // ========================================
     // 6. 문제 스냅샷 JSON 변환

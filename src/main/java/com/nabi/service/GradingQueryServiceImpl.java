@@ -175,6 +175,103 @@ public class GradingQueryServiceImpl implements GradingQueryService {
                 .message("채점 결과를 조회했습니다.")
                 .build();
     }
+    
+	 // ========================================
+	 // 풀이내역 문항 상세 조회
+	 // ========================================
+	 @Override
+	 @Transactional(readOnly = true)
+	 public GradingQueryQuestionDto getHistoryQuestion(
+	         Long memberId,
+	         Long resultId
+	 ) {
+	
+	     // 1. 회원 인증 확인
+	     if (memberId == null) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.UNAUTHORIZED,
+	                 "회원 인증이 필요합니다."
+	         );
+	     }
+	
+	     // 2. 채점 결과 ID 검증
+	     if (resultId == null || resultId <= 0) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.BAD_REQUEST,
+	                 "채점 결과 ID가 올바르지 않습니다."
+	         );
+	     }
+	
+	     // 3. 해당 문항의 채점 결과 조회
+	     GradingResult result = gradingResultRepository
+	             .findById(resultId)
+	             .orElseThrow(() ->
+	                     new ResponseStatusException(
+	                             HttpStatus.NOT_FOUND,
+	                             "채점 결과가 존재하지 않습니다."
+	                     )
+	             );
+	
+	     // 4. 채점 시도 및 제출 정보 확인
+	     GradingAttempt attempt = result.getAttempt();
+	
+	     if (attempt == null
+	             || attempt.getSubmission() == null) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.NOT_FOUND,
+	                 "채점 결과가 존재하지 않습니다."
+	         );
+	     }
+	
+	     // 5. 회원 소유권 확인
+	     ProblemSubmission submission =
+	             findOwnedSubmission(
+	                     memberId,
+	                     attempt.getSubmission()
+	                             .getSubmissionId()
+	             );
+	
+	     // 6. 정상 채점 완료 상태 확인
+	     if (!"SUCCESS".equals(attempt.getStatus())
+	             || !"SUCCESS".equals(result.getStatus())
+	             || result.getIsCorrect() == null
+	             || attempt.getFinishedAt() == null) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.NOT_FOUND,
+	                 "완료된 채점 결과가 존재하지 않습니다."
+	         );
+	     }
+	
+	     // 7. 제출 문항 연결 확인
+	     SubmittedQuestion question = result.getQuestion();
+	
+	     if (question == null
+	             || question.getSubmission() == null
+	             || !Objects.equals(
+	                     question.getSubmission().getSubmissionId(),
+	                     submission.getSubmissionId()
+	             )) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.NOT_FOUND,
+	                 "채점 대상 문항이 존재하지 않습니다."
+	         );
+	     }
+	
+	     // 8. 조회 로그
+	     log.info(
+	             "풀이내역 문항 상세 조회: memberId={}, resultId={}",
+	             memberId,
+	             resultId
+	     );
+	
+	     // 9. 기존 학생 공개용 DTO 반환
+	     return buildQuestionDto(result, memberId);
+	 }
 
     // ========================================
     // 2. 제출 정보 및 회원 소유권 확인

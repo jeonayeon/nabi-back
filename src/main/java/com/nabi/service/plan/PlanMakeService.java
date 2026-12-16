@@ -19,6 +19,8 @@ public interface PlanMakeService {
 	Map<String, Object> allocateDays(Map<String, Object> body) throws Exception;
 	Map<String, Object> describeIssues(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> draft(Map<String, Object> body, String planType) throws Exception;
+	// 레벨테스트 학습 제안 반영을 위한 회원 정보 전달
+	Map<String, Object> draft(Map<String, Object> body, Long memberId, String planType) throws Exception;
 	Map<String, Object> allocateSlots(Map<String, Object> body) throws Exception;
 	Map<String, Object> confirm(Map<String, Object> req, Long memberId, String planType) throws Exception;
 	// 제안 할 일(studyId)의 개념 카드: 저장된 게 있으면 그대로, 없으면 AI로 만들어 제안에 저장한다

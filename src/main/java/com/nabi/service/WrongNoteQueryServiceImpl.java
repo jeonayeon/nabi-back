@@ -15,6 +15,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import com.nabi.dto.recognition.AiChoiceDto;
 import com.nabi.dto.wrongnote.WrongNoteDetailDto;
@@ -25,6 +27,8 @@ import com.nabi.entity.GradingResult;
 import com.nabi.entity.ProblemSubmission;
 import com.nabi.entity.StudyAnswer;
 import com.nabi.entity.WrongNote;
+import com.nabi.entity.LevelTestAnswer;
+
 
 import com.nabi.repository.WrongNoteRepository;
 
@@ -182,7 +186,7 @@ public class WrongNoteQueryServiceImpl
 
         JsonNode snapshot = parseSnapshot(note.getQuestionSnapshot());
 
-        String questionNo = getText(snapshot, "questionNo");
+        String questionNo = resolveQuestionNo(note, snapshot);
 
         int retryCount = getRetryCount(note);
 
@@ -192,7 +196,7 @@ public class WrongNoteQueryServiceImpl
                 .wrongNoteId(note.getWrongNoteId())
                 .gradingResultId(result == null ? null : result.getResultId())
                 .submissionId(submission == null ? null : submission.getSubmissionId())
-                .questionId(result == null ? null : result.getQuestion().getQuestionId())
+                .questionId(resolveQuestionId(note))
 
                 .questionNo(questionNo)
                 .title(buildTitle(questionNo, note.getUnitName()))
@@ -200,7 +204,7 @@ public class WrongNoteQueryServiceImpl
                 .subjectCode(getSubjectCode(note))
                 .unitName(note.getUnitName())
                 // [플랜 학습 연계] 학습 오답노트는 스냅샷의 planType(NAESIN/JEONGSI)
-                .learningType(submission == null ? getText(snapshot, "planType") : submission.getLearningType())
+                .learningType(resolveLearningType(note, submission, snapshot))
 
                 .status(note.getStatus())
 
@@ -230,7 +234,7 @@ public class WrongNoteQueryServiceImpl
 
         JsonNode snapshot = parseSnapshot(note.getQuestionSnapshot());
 
-        String questionNo = getText(snapshot, "questionNo");
+        String questionNo = resolveQuestionNo(note, snapshot);
 
         int retryCount = getRetryCount(note);
 
@@ -242,7 +246,7 @@ public class WrongNoteQueryServiceImpl
                 .wrongNoteId(note.getWrongNoteId())
                 .gradingResultId(result == null ? null : result.getResultId())
                 .submissionId(submission == null ? null : submission.getSubmissionId())
-                .questionId(result == null ? null : result.getQuestion().getQuestionId())
+                .questionId(resolveQuestionId(note))
 
                 .questionNo(questionNo)
                 .questionType(getText(snapshot, "questionType"))
@@ -251,7 +255,7 @@ public class WrongNoteQueryServiceImpl
                 .subjectCode(getSubjectCode(note))
                 .unitName(note.getUnitName())
                 // [플랜 학습 연계] 학습 오답노트는 스냅샷의 planType(NAESIN/JEONGSI)
-                .learningType(submission == null ? getText(snapshot, "planType") : submission.getLearningType())
+                .learningType(resolveLearningType(note, submission, snapshot))
 
                 .questionText(getText(snapshot, "questionText"))
                 .passage(getText(snapshot, "passage"))
@@ -291,6 +295,39 @@ public class WrongNoteQueryServiceImpl
         if (note == null
                 || note.getMember() == null) {
             return false;
+        }
+        
+        // 레벨테스트 오답노트 검증
+        if (note.getLevelTestAnswer() != null) {
+
+            LevelTestAnswer answer = note.getLevelTestAnswer();
+
+            return answer.getSessionQuestion() != null
+                    && answer.getSessionQuestion().getSession() != null
+                    && answer.getSessionQuestion().getSession().getMember() != null
+                    && answer.getQuestion() != null
+                    && answer.getSessionQuestion().getQuestion() != null
+                    && Objects.equals(
+                            answer.getQuestion().getQuestionId(),
+                            answer.getSessionQuestion()
+                                    .getQuestion().getQuestionId()
+                    )
+                    && Objects.equals(
+                            answer.getSessionQuestion()
+                                    .getSession()
+                                    .getMember()
+                                    .getMemberId(),
+                            note.getMember().getMemberId()
+                    )
+                    && List.of(
+                            "SUBMITTED",
+                            "ANALYZING",
+                            "COMPLETED"
+                    ).contains(
+                            answer.getSessionQuestion()
+                                    .getSession().getStatus()
+                    )
+                    && Boolean.FALSE.equals(answer.getIsCorrect());
         }
 
         // [플랜 학습 연계] 채점 결과 없이 학습 답(study_answer)으로 이어진 오답노트도 보여 준다.
@@ -384,6 +421,20 @@ public class WrongNoteQueryServiceImpl
     // 11. 재풀이 가능 여부
     // ========================================
 	 private boolean canRetry(WrongNote note) {
+		 
+		// 레벨테스트 오답노트 재풀이 허용
+		 if (note.getLevelTestAnswer() != null) {
+
+		     return RETRY_ENABLED
+		             && isProblemWrongNote(note)
+		             && "MULTIPLE_CHOICE".equals(
+		                     note.getLevelTestAnswer()
+		                             .getQuestion()
+		                             .getQuestionType()
+		             )
+		             && STATUS_ACTIVE.equals(note.getStatus())
+		             && getRetryCount(note) < MAX_RETRY_COUNT;
+		 }
 
 	    // [플랜 학습 연계] 채점 결과가 없는 학습 오답노트는 상태와 횟수만 본다
 	    if (note.getGradingResult() == null && note.getStudyAnswer() != null) {
@@ -457,40 +508,85 @@ public class WrongNoteQueryServiceImpl
         }
     }
 
-    // ========================================
-    // 14. 객관식 보기 변환
-    // ========================================
-    private List<AiChoiceDto> parseChoices(JsonNode snapshot) {
-
-        JsonNode choicesNode = snapshot.get("choices");
-
-        if (choicesNode == null || choicesNode.isNull()) {
-            return new ArrayList<>();
-        }
-
-        if (!choicesNode.isArray()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "객관식 보기 형식이 올바르지 않습니다."
-            );
-        }
-
-        try {
-
-            return objectMapper.convertValue(
-                    choicesNode,
-                    new TypeReference<List<AiChoiceDto>>() {}
-            );
-
-        } catch (Exception e) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "객관식 보기 정보를 변환하지 못했습니다.",
-                    e
-            );
-        }
-    }
+	 // ========================================
+	 // 14. 객관식 보기 변환
+	 // ========================================
+	 private List<AiChoiceDto> parseChoices(JsonNode snapshot) {
+	
+	     JsonNode choicesNode = snapshot.get("choices");
+	
+	     if (choicesNode == null || choicesNode.isNull()) {
+	         return new ArrayList<>();
+	     }
+	
+	     if (!choicesNode.isArray()) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.CONFLICT,
+	                 "객관식 보기 형식이 올바르지 않습니다."
+	         );
+	     }
+	
+	     try {
+	
+	         ArrayNode normalizedChoices =
+	                 objectMapper.createArrayNode();
+	
+	         for (JsonNode choice : choicesNode) {
+	
+	             if (!choice.isObject()) {
+	
+	                 throw new IllegalArgumentException(
+	                         "올바르지 않은 객관식 보기입니다."
+	                 );
+	             }
+	
+	             ObjectNode normalizedChoice = choice.deepCopy();
+	
+	             // 레벨테스트 value 형식을 기존 no 형식으로 변환
+	             if ("LEVEL_TEST".equals(
+	                     getText(snapshot, "sourceType")
+	             )) {
+	
+	                 JsonNode no = choice.get("no");
+	
+	                 if (no == null || no.isNull()) {
+	                     no = choice.get("value");
+	                 }
+	
+	                 if (no == null
+	                         || !no.asText().matches("[1-5]")) {
+	
+	                     throw new IllegalArgumentException(
+	                             "레벨테스트 보기 번호가 올바르지 않습니다."
+	                     );
+	                 }
+	
+	                 normalizedChoice.put(
+	                         "no",
+	                         Integer.parseInt(no.asText())
+	                 );
+	
+	                 normalizedChoice.remove("value");
+	             }
+	
+	             normalizedChoices.add(normalizedChoice);
+	         }
+	
+	         return objectMapper.convertValue(
+	                 normalizedChoices,
+	                 new TypeReference<List<AiChoiceDto>>() {}
+	         );
+	
+	     } catch (Exception e) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.INTERNAL_SERVER_ERROR,
+	                 "객관식 보기 정보를 변환하지 못했습니다.",
+	                 e
+	         );
+	     }
+	 }
 
     // ========================================
     // 15. JSON 문자열 추출
@@ -584,8 +680,12 @@ public class WrongNoteQueryServiceImpl
         }
 
         if (learningType != null
-                && !List.of("NAESIN", "JEONGSI", "GENERAL")
-                        .contains(learningType)) {
+                && !List.of(
+                        "NAESIN",
+                        "JEONGSI",
+                        "GENERAL",
+                        "LEVEL_TEST"
+                ).contains(learningType)) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -642,4 +742,78 @@ public class WrongNoteQueryServiceImpl
         return filter == null
                 || (value != null && filter.equalsIgnoreCase(value));
     }
+    
+
+	 // ========================================
+	 // 22. 오답노트 출처 조회
+	 // ========================================
+	 private String resolveLearningType(
+	         WrongNote note,
+	         ProblemSubmission submission,
+	         JsonNode snapshot
+	 ) {
+	
+	     // 레벨테스트 오답
+	     if (note.getLevelTestAnswer() != null) {
+	         return "LEVEL_TEST";
+	     }
+	
+	     // 일반 문제풀이 오답
+	     if (submission != null) {
+	         return submission.getLearningType();
+	     }
+	
+	     // 플랜 학습 오답
+	     return getText(snapshot, "planType");
+	 }
+	
+	
+	 // ========================================
+	 // 23. 오답노트 문제 ID 조회
+	 // ========================================
+	 private Long resolveQuestionId(WrongNote note) {
+	
+	     // 레벨테스트 문제
+	     if (note.getLevelTestAnswer() != null) {
+	
+	         return note.getLevelTestAnswer()
+	                 .getQuestion()
+	                 .getQuestionId();
+	     }
+	
+	     // 일반 문제풀이 문제
+	     if (note.getGradingResult() != null
+	             && note.getGradingResult().getQuestion() != null) {
+	
+	         return note.getGradingResult()
+	                 .getQuestion()
+	                 .getQuestionId();
+	     }
+	
+	     return null;
+	 }
+	
+	
+	 // ========================================
+	 // 24. 오답노트 문항 번호 조회
+	 // ========================================
+	 private String resolveQuestionNo(
+	         WrongNote note,
+	         JsonNode snapshot
+	 ) {
+	
+	     // 레벨테스트 문항 번호
+	     if (note.getLevelTestAnswer() != null) {
+	
+	         return String.valueOf(
+	                 note.getLevelTestAnswer()
+	                         .getSessionQuestion()
+	                         .getQuestionOrder()
+	         );
+	     }
+	
+	     // 기존 문제풀이 문항 번호
+	     return getText(snapshot, "questionNo");
+	 }
+
 }

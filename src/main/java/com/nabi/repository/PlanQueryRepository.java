@@ -185,6 +185,7 @@ public class PlanQueryRepository {
 						study.steps,
 						study.memo,
 						suggest.suggestId,
+						suggest.originType,
 						plan.planId,
 						plan.name,
 						plan.endDate,
@@ -217,6 +218,7 @@ public class PlanQueryRepository {
 		result.put("steps", t.get(study.steps));
 		result.put("memo", t.get(study.memo));
 		result.put("sourceSuggestId", t.get(suggest.suggestId));
+		result.put("originType", t.get(suggest.originType));
 		result.put("planId", t.get(plan.planId));
 		result.put("planName", t.get(plan.name));
 		result.put("planEndDate", t.get(plan.endDate));

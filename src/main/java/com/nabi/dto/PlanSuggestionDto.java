@@ -19,6 +19,9 @@ public class PlanSuggestionDto {
 	private Long suggestId;
 	private Long subjectPlanId;
 	private String originType;
+	// 추가
+	private Long levelTestSessionId;
+	private Integer levelTestRecommendationNo;
 	private String title;
 	private String reason;
 	private Integer estMinutes;
@@ -35,6 +38,8 @@ public class PlanSuggestionDto {
 				.suggestId(suggestId)
 				.subjectPlan(subjectPlanId == null ? null : SubjectPlan.builder().subjectPlanId(subjectPlanId).build())
 				.originType(originType)
+				.levelTestSessionId(levelTestSessionId)
+				.levelTestRecommendationNo(levelTestRecommendationNo)
 				.title(title)
 				.reason(reason)
 				.estMinutes(estMinutes)

@@ -127,6 +127,14 @@ public class PlanServiceImpl implements PlanService {
 			one.put("subject", subjectOf.get(s.getSubjectPlan().getSubjectPlanId()));
 			one.put("category", s.getCategory());
 			one.put("hasProblem", s.getHasProblem());
+
+			// 학습 제안 원본 및 출처
+			one.put("sourceSuggestId", s.getSourceSuggest() == null
+			        ? null : s.getSourceSuggest().getSuggestId());
+
+			one.put("originType", s.getSourceSuggest() == null
+			        ? null : s.getSourceSuggest().getOriginType());
+
 			one.put("title", s.getTitle());
 			one.put("studyDate", s.getStudyDate());
 			one.put("estMinutes", s.getEstMinutes());

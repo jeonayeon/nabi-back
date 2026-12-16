@@ -104,6 +104,10 @@ public class SecurityConfig {
 		    .antMatchers("/dupload/**")
 		    .permitAll()
 
+		    // 학습 기록 관련 API 로그인 필수
+		    .antMatchers("/api/records/**")
+		    .authenticated()
+
 		    // 나머지 API 기존 접근 정책 유지
 		    .anyRequest()
 		    .permitAll();

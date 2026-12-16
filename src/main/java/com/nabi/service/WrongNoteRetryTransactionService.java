@@ -22,6 +22,8 @@ import com.nabi.entity.GradingResult;
 import com.nabi.entity.ProblemSubmission;
 import com.nabi.entity.StudyAnswer;
 import com.nabi.entity.WrongNote;
+import com.nabi.entity.LevelTestAnswer;
+import com.nabi.entity.LevelTestSession;
 
 import com.nabi.repository.WrongNoteRepository;
 
@@ -508,6 +510,66 @@ public class WrongNoteRetryTransactionService {
 
             throw invalidWrongNote();
         }
+        
+
+	     // 레벨테스트 오답노트 출처 검증
+	     if (note.getLevelTestAnswer() != null) {
+	
+	         LevelTestAnswer answer = note.getLevelTestAnswer();
+	
+	         if (answer.getSessionQuestion() == null
+	                 || answer.getSessionQuestion().getSession() == null
+	                 || answer.getQuestion() == null
+	                 || answer.getSessionQuestion().getQuestion() == null
+	                 || !Boolean.FALSE.equals(answer.getIsCorrect())) {
+	
+	             throw invalidWrongNote();
+	         }
+	
+	         LevelTestSession session =
+	                 answer.getSessionQuestion().getSession();
+	
+	         // 회원 소유권 검증
+	         if (session.getMember() == null
+	                 || !Objects.equals(
+	                         session.getMember().getMemberId(),
+	                         note.getMember().getMemberId()
+	                 )) {
+	
+	             throw invalidWrongNote();
+	         }
+	
+	         // 실제 출제 문항과 답안의 문제 일치 확인
+	         if (!Objects.equals(
+	                 answer.getQuestion().getQuestionId(),
+	                 answer.getSessionQuestion()
+	                         .getQuestion().getQuestionId()
+	         )) {
+	
+	             throw invalidWrongNote();
+	         }
+	
+	         // 제출이 완료된 레벨테스트만 재풀이 허용
+	         String sessionStatus = session.getStatus();
+	
+	         if (!"SUBMITTED".equals(sessionStatus)
+	                 && !"ANALYZING".equals(sessionStatus)
+	                 && !"COMPLETED".equals(sessionStatus)) {
+	
+	             throw invalidWrongNote();
+	         }
+	
+	         // 레벨테스트는 객관식만 허용
+	         if (!"MULTIPLE_CHOICE".equals(
+	                 answer.getQuestion().getQuestionType()
+	         )) {
+	
+	             throw invalidWrongNote();
+	         }
+	
+	         return;
+	     }
+
 
         // [플랜 학습 연계] 채점 결과 없이 학습 답(study_answer)으로 이어진 오답노트.
         // 학습 답의 할 일 → 플랜 주인이 노트 주인과 같을 때만 통과
@@ -642,5 +704,24 @@ public class WrongNoteRetryTransactionService {
                 HttpStatus.NOT_FOUND,
                 "재풀이할 수 있는 오답노트가 존재하지 않습니다."
         );
+    }
+    
+    private Long resolveQuestionId(WrongNote note) {
+
+        if (note.getLevelTestAnswer() != null) {
+
+            return note.getLevelTestAnswer()
+                    .getQuestion()
+                    .getQuestionId();
+        }
+
+        if (note.getGradingResult() != null) {
+
+            return note.getGradingResult()
+                    .getQuestion()
+                    .getQuestionId();
+        }
+
+        return null;
     }
 }

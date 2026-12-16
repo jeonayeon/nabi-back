@@ -178,13 +178,15 @@ public class NaesinPlanController {
 	}	
 	
 	@PostMapping("/naesinPlaner/draft")
-	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body) {
-		try {
-			return ResponseEntity.ok(planMakeService.draft(body));
-		} catch(Exception e) {
-			e.printStackTrace();
-			return ResponseEntity.badRequest().body(null);
-		}
+	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body, @AuthenticationPrincipal PrincipalDetails principalDetails) {
+	    try {
+	      return ResponseEntity.ok(planMakeService.draft(body, principalDetails.getMember().getMemberId(), "NAESIN")
+	    );
+
+	    } catch (Exception e) {
+	        e.printStackTrace();
+	        return ResponseEntity.badRequest().body(null);
+	    }
 	}
 	
 	@PostMapping("/naesinPlaner/confirm")

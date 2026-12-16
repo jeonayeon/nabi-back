@@ -63,4 +63,15 @@ public interface WrongNoteRepository extends JpaRepository<WrongNote, Long> {
          @Param("wrongNoteId") Long wrongNoteId,
          @Param("memberId") Long memberId
 	);
+	
+	// ========================================
+	// 레벨테스트 오답노트 중복 등록 방지
+	// ========================================
+	boolean existsByLevelTestAnswer_AnswerId(
+	        Long answerId
+	);
+
+	Optional<WrongNote> findByLevelTestAnswer_AnswerId(
+	        Long answerId
+	);
 }
