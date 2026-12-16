@@ -27,6 +27,8 @@ public class ConsultChatController {
 	
 	// 지금 첫 답변을 만들고 있는 상담 번호들 - 같은 상담 동시 요청 막기 (돈 두 번 방지)
 	private final Set<Long> making = ConcurrentHashMap.newKeySet();
+	// 지금 끝내는 중인 상담 - 두 번 눌러도 요약은 한 번만 (돈 두 번 방지)
+	private final Set<Long> ending = ConcurrentHashMap.newKeySet();
 	
 	
 	// 첫 상담 답변 - 상담 화면 들어오면 호출
@@ -93,5 +95,22 @@ public class ConsultChatController {
 		}
 	}
 	
-	
+	// 상담 끝내기 - 전체 대화 요약 만들고 끝난 상담으로
+	@PostMapping("/consult/end/{consultId}")
+	public ResponseEntity<Map<String, Object>> consultEnd(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@PathVariable Long consultId) {
+		if(!ending.add(consultId)) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).build();
+		}
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(consultChatService.endConsult(memberId, consultId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		} finally {
+			ending.remove(consultId);
+		}
+	}	
 }
