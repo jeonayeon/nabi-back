@@ -1,0 +1,62 @@
+package com.nabi.controller.plan;
+
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.plan.PlanEditService;
+
+/**
+ * 플랜 수정하기 API. 정시는 /jeongsiPlaner/... 로 같다
+ * GET  /naesinPlaner/modify/suggestions  플랜에 넣을 수 있는 제안 목록
+ * POST /naesinPlaner/modify/todo         할 일 · 학습 제안 탭 [저장하기] (모두 저장하거나 모두 취소)
+ * 실패하면 400과 {message}
+ */
+@RestController
+public class PlanEditController {
+
+	@Autowired
+	private PlanEditService planEditService;
+
+	@GetMapping("/naesinPlaner/modify/suggestions")
+	public ResponseEntity<Map<String, Object>> naesinSuggestions(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		return call(() -> planEditService.suggestions(principalDetails.getMember().getMemberId(), "NAESIN"));
+	}
+
+	@GetMapping("/jeongsiPlaner/modify/suggestions")
+	public ResponseEntity<Map<String, Object>> jeongsiSuggestions(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		return call(() -> planEditService.suggestions(principalDetails.getMember().getMemberId(), "JEONGSI"));
+	}
+
+	@PostMapping("/naesinPlaner/modify/todo")
+	public ResponseEntity<Map<String, Object>> naesinSave(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		return call(() -> planEditService.save(principalDetails.getMember().getMemberId(), "NAESIN", body));
+	}
+
+	@PostMapping("/jeongsiPlaner/modify/todo")
+	public ResponseEntity<Map<String, Object>> jeongsiSave(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		return call(() -> planEditService.save(principalDetails.getMember().getMemberId(), "JEONGSI", body));
+	}
+
+	private interface Call {
+		Map<String, Object> run() throws Exception;
+	}
+
+	private static ResponseEntity<Map<String, Object>> call(Call c) {
+		try {
+			return ResponseEntity.ok(c.run());
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(Map.of("message", e.getMessage() == null ? "요청을 처리하지 못했어요" : e.getMessage()));
+		}
+	}
+}
