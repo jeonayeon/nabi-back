@@ -173,6 +173,8 @@ public class PlanEndServiceImpl implements PlanEndService {
 			one.put("studyId", s.getStudyId());
 			one.put("subject", subjectOf.get(s.getSubjectPlan().getSubjectPlanId()));
 			one.put("category", s.getCategory());
+			one.put("originType", s.getSourceSuggest() == null
+			        ? null : s.getSourceSuggest().getOriginType());   // 레벨테스트 제안이면 "레벨테스트"로 표시한다
 			one.put("title", s.getTitle());
 			one.put("studyDate", s.getStudyDate().toString());
 			one.put("estMinutes", s.getEstMinutes());

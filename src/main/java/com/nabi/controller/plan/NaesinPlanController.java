@@ -177,14 +177,27 @@ public class NaesinPlanController {
 		}
 	}	
 	
-	@PostMapping("/naesinPlaner/draft")
-	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body) {
+	/** 과목별 플랜의 날짜별 할 일. 본문은 draft와 같다 */
+	@PostMapping("/naesinPlaner/plan/days")
+	public ResponseEntity<Map<String, Object>> planDays(@RequestBody Map<String, Object> body) {
 		try {
-			return ResponseEntity.ok(planMakeService.draft(body));
-		} catch(Exception e) {
+			return ResponseEntity.ok(planMakeService.planDays(body, "NAESIN"));
+		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
+	}
+
+	@PostMapping("/naesinPlaner/draft")
+	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body, @AuthenticationPrincipal PrincipalDetails principalDetails) {
+	    try {
+	      return ResponseEntity.ok(planMakeService.draft(body, principalDetails.getMember().getMemberId(), "NAESIN")
+	    );
+
+	    } catch (Exception e) {
+	        e.printStackTrace();
+	        return ResponseEntity.badRequest().body(null);
+	    }
 	}
 	
 	@PostMapping("/naesinPlaner/confirm")

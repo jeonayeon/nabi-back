@@ -1,6 +1,7 @@
 package com.nabi.service;
 
 import com.nabi.dto.grading.GradingQueryResponseDto;
+import com.nabi.dto.grading.GradingQueryQuestionDto;
 
 public interface GradingQueryService {
 
@@ -9,5 +10,13 @@ public interface GradingQueryService {
             Long memberId,
             Long submissionId
     );
+    
+	// ========================================
+	// 2. 풀이내역 문항 상세 조회
+	// ========================================
+	GradingQueryQuestionDto getHistoryQuestion(
+	        Long memberId,
+	        Long resultId
+	);
 
 }

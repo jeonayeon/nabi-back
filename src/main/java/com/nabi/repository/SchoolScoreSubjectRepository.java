@@ -21,4 +21,24 @@ public interface SchoolScoreSubjectRepository extends JpaRepository<SchoolScoreS
 	// 수정 삭제
 	Optional<SchoolScoreSubject> findBySubjectScoreIdAndMember_MemberId(Long subjectScoreId, Long memberId);
 	void deleteBySchoolScore_ScoreId(Long scoreId);
+	
+	// ========================================
+	// 성적 분석용 회원별 전체 내신 과목 성적 조회
+	// ========================================
+	@Query(
+	    "SELECT s " +
+	    "FROM SchoolScoreSubject s " +
+	    "JOIN FETCH s.schoolScore sc " +
+	    "LEFT JOIN FETCH s.subjectCode sub " +
+
+	    "WHERE s.member.memberId = :memberId " +
+	    "AND sc.member.memberId = :memberId " +
+
+	    "ORDER BY sc.schoolGrade DESC, " +
+	    "sc.semester DESC, " +
+	    "s.subjectScoreId ASC"
+	)
+	List<SchoolScoreSubject> findGradeAnalysisSubjects(
+	    @Param("memberId") Long memberId
+	);
 }

@@ -14,11 +14,15 @@ public interface PlanMakeService {
 	Map<String, Object> ratio(Map<String, Object> body) throws Exception;
 	Map<String, Object> needTime(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> plan(Map<String, Object> body, String planType) throws Exception;
+	// 과목별 플랜의 날짜별 할 일 (과목끼리 시간을 나누거나 제안을 넣기 전)
+	Map<String, Object> planDays(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> labelItems(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> suggest(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> allocateDays(Map<String, Object> body) throws Exception;
 	Map<String, Object> describeIssues(Map<String, Object> body, String planType) throws Exception;
 	Map<String, Object> draft(Map<String, Object> body, String planType) throws Exception;
+	// 레벨테스트 학습 제안 반영을 위한 회원 정보 전달
+	Map<String, Object> draft(Map<String, Object> body, Long memberId, String planType) throws Exception;
 	Map<String, Object> allocateSlots(Map<String, Object> body) throws Exception;
 	Map<String, Object> confirm(Map<String, Object> req, Long memberId, String planType) throws Exception;
 	// 제안 할 일(studyId)의 개념 카드: 저장된 게 있으면 그대로, 없으면 AI로 만들어 제안에 저장한다
