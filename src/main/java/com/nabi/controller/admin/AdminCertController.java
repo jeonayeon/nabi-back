@@ -53,6 +53,7 @@ public class AdminCertController {
 		try {
 			return ResponseEntity.ok(adminCertService.certDetail(proofId));
 		} catch (Exception e) {
+			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
@@ -65,6 +66,7 @@ public class AdminCertController {
 		try {
 			return ResponseEntity.ok(adminCertService.certApprove(proofId));
 		} catch (Exception e) {
+			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
@@ -76,6 +78,7 @@ public class AdminCertController {
 		try {
 			return ResponseEntity.ok(adminCertService.certReject(proofId, rejectReason));
 		} catch (Exception e) {
+			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
 	}

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.nabi.entity.AdmissionResult;
 
+
 public interface AdmissionResultRepository extends JpaRepository<AdmissionResult, Long> {
 	// 합격 결과 목록
 	List<AdmissionResult> findByMember_MemberIdOrderByCreatedAtDesc(Long memberId);
@@ -13,4 +14,6 @@ public interface AdmissionResultRepository extends JpaRepository<AdmissionResult
 	List<AdmissionResult> findByMember_MemberIdAndYearAndEnrolledTrue(Long memberId, Integer year);
 	// 승인 + 통계 동의한 회원 + 수시/정시 - 비슷한 성적대 통계용
 	List<AdmissionResult> findByVerificationStatusAndAdmPeriodAndMember_StatsAgreeTrue(String verificationStatus, String admPeriod);
+
+	List<AdmissionResult> findTop3ByVerificationStatusOrderByCreatedAtDesc(String status);
 }
