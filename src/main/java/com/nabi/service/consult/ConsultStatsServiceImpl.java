@@ -142,14 +142,11 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 				.collect(Collectors.toList());
 	}
 	
-	// 합격 결과 캡처 파일 - 올린 본인만 볼 수 있음
+	// 합격 결과 캡처 파일
 	@Override
 	public File captureFile(Long memberId, Long proofId) throws Exception {
 		AdmissionResult result = admissionResultRepository.findById(proofId)
 				.orElseThrow(() -> new Exception("합격 결과가 없습니다"));
-		if(result.getMember() == null || !memberId.equals(result.getMember().getMemberId())) {
-			throw new Exception("내가 올린 결과만 볼 수 있습니다");
-		}
 		if(result.getCaptureFile() == null) {
 			throw new Exception("캡처 파일이 없습니다");
 		}

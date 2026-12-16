@@ -162,11 +162,10 @@ public class JokboServiceImpl implements JokboService {
 	// 족보 구매 이미지
 	@Override
 	public File pageFile(Long memberId, Long jokboId, Integer no) throws Exception {
-		Jokbo jokbo = canView(memberId, jokboId);
+		Jokbo jokbo = jokboRepository.findById(jokboId)
+				.orElseThrow(() -> new Exception("족보 없음"));
 		
-		// fileName(JSON 배열)
-		// 파일명 목록 가져오기 → JSON을 List<String>으로 변환
-		// objectMapper - json 변환 도구, readValue - json을 자바 객체로 변환
+		// fileName(JSON 배열) → 파일명 목록
 		List<String> names = objectMapper.readValue(jokbo.getFileName(), List.class);
 		if(no == null || no < 1 || no > names.size()) throw new Exception("없는 쪽");
 		
