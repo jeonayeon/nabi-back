@@ -915,5 +915,13 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 			throw new Exception("할 일 제거중 비할성화 된 할 일");
 		}
 		study.setIsActive(false);
+
+		// AI 제안으로 넣은 할 일이면, 남은 할 일이 없을 때 제안 칸으로 되돌린다 (수정하기에서 다시 넣을 수 있게)
+		PlanSuggestion ps = study.getSourceSuggest();
+		if (ps != null && !studyRepository.existsBySourceSuggest_SuggestIdAndIsActiveTrue(ps.getSuggestId())) {
+			ps.setStatus("OFFERED");
+			ps.setStartDate(null);
+			ps.setEndDate(null);
+		}
 	}
 }

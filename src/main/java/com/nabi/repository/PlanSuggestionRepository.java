@@ -1,5 +1,5 @@
 package com.nabi.repository;
-
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -7,8 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.nabi.entity.PlanSuggestion;
 
-public interface PlanSuggestionRepository
-        extends JpaRepository<PlanSuggestion, Long> {
+public interface PlanSuggestionRepository extends JpaRepository<PlanSuggestion, Long> {
+	List<PlanSuggestion> findBySubjectPlan_SubjectPlanIdInOrderBySuggestIdAsc(Collection<Long> subjectPlanIds);
 
     // 동일 레벨테스트 학습 제안 중복 등록 확인
     boolean existsBySubjectPlan_SubjectPlanIdAndLevelTestSessionIdAndLevelTestRecommendationNo(
