@@ -41,6 +41,19 @@ public class NaesinPlanController {
 		}
 	}
 	
+	// 월간 보기: date가 속한 달 (응답은 주간과 같고 monthStart/monthEnd가 더 있다)
+	@GetMapping("/naesinPlaner/month")
+	public ResponseEntity<Map<String, Object>> month(
+			@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+		try {
+			return ResponseEntity.ok(planService.month(principalDetails.getMember().getMemberId(), "NAESIN", date));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+
 	@GetMapping("/naesinPlaner/isActive")
 	public ResponseEntity<Boolean> isActive(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("type") String type) {
@@ -165,13 +178,15 @@ public class NaesinPlanController {
 	}	
 	
 	@PostMapping("/naesinPlaner/draft")
-	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body) {
-		try {
-			return ResponseEntity.ok(planMakeService.draft(body));
-		} catch(Exception e) {
-			e.printStackTrace();
-			return ResponseEntity.badRequest().body(null);
-		}
+	public ResponseEntity<Map<String, Object>> draft(@RequestBody Map<String, Object> body, @AuthenticationPrincipal PrincipalDetails principalDetails) {
+	    try {
+	      return ResponseEntity.ok(planMakeService.draft(body, principalDetails.getMember().getMemberId(), "NAESIN")
+	    );
+
+	    } catch (Exception e) {
+	        e.printStackTrace();
+	        return ResponseEntity.badRequest().body(null);
+	    }
 	}
 	
 	@PostMapping("/naesinPlaner/confirm")

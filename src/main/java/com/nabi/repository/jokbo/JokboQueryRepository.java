@@ -16,10 +16,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nabi.entity.JokboAnswer;
 import com.nabi.entity.JokboItem;
 import com.nabi.entity.Member;
 import com.nabi.entity.QJokbo;
+import com.nabi.entity.QJokboAnswer;
 import com.nabi.entity.QJokboItem;
+import com.nabi.entity.Subject;
 import com.querydsl.core.Tuple;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.NumberExpression;
@@ -217,5 +220,82 @@ public class JokboQueryRepository {
 			return 0; // JSON이 깨져 있으면 0장으로
 		}
 	}	
+	
+	
+	// 분석 안 된 승인 족보 번호 - 우리 학교만, 문항은 있는데 단원이 하나도 안 채워진 족보 (오래된 것부터)
+	// count(컬럼)은 null이 아닌 것만 세니까, 단원 count가 0이면 아직 분석 안 한 족보
+	
+	//	SELECT j.jokbo_id
+	//	FROM jokbo_item i JOIN jokbo j ON i.jokbo_id = j.jokbo_id
+	//	WHERE j.status = 'APPROVED'
+	//	GROUP BY j.jokbo_id
+	//	HAVING COUNT(i.unit_name) = 0
+	
+	public List<Long> findUnanalyzedIds(Long schoolId) {
+		QJokbo jokbo = QJokbo.jokbo;
+		QJokboItem jokboItem = QJokboItem.jokboItem;
+		
+		return jpaQueryFactory
+				.select(jokbo.jokboId)
+				.from(jokboItem)
+				.join(jokboItem.jokbo, jokbo)
+				.where(jokbo.status.eq("APPROVED")
+						.and(jokbo.school.schoolId.eq(schoolId)))
+				.groupBy(jokbo.jokboId)
+				.having(jokboItem.unitName.count().eq(0L))
+				.orderBy(jokbo.jokboId.asc())
+				.fetch();
+	}
+	
+	// 경향 - 우리 학교 · 과목(· 학년 · 시험)의 승인된 족보 문항
+	// fetchJoin - 문항마다 족보를 따로 조회하지 않게 한 번에 같이 가져옴
+	public List<JokboItem> findTrendItems(Long schoolId, Subject subject, Integer grade, Integer semester, String examType) {
+		QJokbo jokbo = QJokbo.jokbo;
+		QJokboItem jokboItem = QJokboItem.jokboItem;
+
+		return jpaQueryFactory
+				.selectFrom(jokboItem)
+				.join(jokboItem.jokbo, jokbo).fetchJoin()
+				.where(trendCondition(jokbo, schoolId, subject, grade, semester, examType))
+				.fetch();
+	}
+	
+	// 경향 - 같은 범위의 학생 답 (채점된 것만 - 오답률 계산용)
+	public List<JokboAnswer> findTrendAnswers(Long schoolId, Subject subject, Integer grade, Integer semester, String examType) {
+		QJokbo jokbo = QJokbo.jokbo;
+		QJokboItem jokboItem = QJokboItem.jokboItem;
+		QJokboAnswer jokboAnswer = QJokboAnswer.jokboAnswer;
+
+		return jpaQueryFactory
+				.selectFrom(jokboAnswer)
+				.join(jokboAnswer.item, jokboItem).fetchJoin()
+				.join(jokboAnswer.jokbo, jokbo).fetchJoin()
+				.where(trendCondition(jokbo, schoolId, subject, grade, semester, examType)
+						.and(jokboAnswer.isCorrect.isNotNull()))
+				.fetch();
+	}
+	
+	// 경향 공통 조건 - 승인 + 우리 학교 + 과목, 학년 · 학기 · 시험 종류는 골랐을 때만
+	private BooleanExpression trendCondition(QJokbo jokbo, Long schoolId, Subject subject,
+			Integer grade, Integer semester, String examType) {
+		BooleanExpression condition = jokbo.status.eq("APPROVED")
+				.and(jokbo.school.schoolId.eq(schoolId))
+				.and(jokbo.subjectCode.eq(subject));
+		if(grade != null) condition = condition.and(jokbo.grade.eq(grade));
+		if(semester != null) condition = condition.and(jokbo.semester.eq(semester));
+		if(examType != null) condition = condition.and(jokbo.examType.eq(examType));
+		return condition;
+	}
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
 	
 }

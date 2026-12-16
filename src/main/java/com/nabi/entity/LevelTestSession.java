@@ -83,6 +83,20 @@ public class LevelTestSession {
 	@CreationTimestamp
 	@Column(name = "created_at", nullable = false)
 	private LocalDateTime createdAt;
+	
+	// 남은 시험 시간(초)
+	@Column(
+	    name = "remaining_seconds",
+	    columnDefinition = "INT UNSIGNED"
+	)
+	private Integer remainingSeconds;
+
+	// 타이머 시작 및 재시작 시각
+	@Column(
+	    name = "timer_started_at",
+	    columnDefinition = "DATETIME(6)"
+	)
+	private LocalDateTime timerStartedAt;
 
 	// DB 기본값(DEFAULT)과 같은 값을 저장 직전에 채움. 비워 둔 채 저장해도 NOT NULL 오류가 나지 않음
 	@PrePersist

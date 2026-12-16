@@ -1,5 +1,6 @@
 package com.nabi.service.plan;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import javax.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -121,6 +123,8 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 			try {
 				Study study = suggestStudy(studyId);
 				if (!studyProblemRepository.findByStudy_StudyIdAndOriginOrderByProblemNo(studyId, ORIGIN_EXAMPLE).isEmpty()) return null;
+				// [끝난 플랜] 이미 만든 문제는 다시 풀 수 있지만, 끝난 플랜에서 AI로 새로 만들지는 않는다
+				if (!"ACTIVE".equals(study.getPlan().getStatus())) throw new IllegalArgumentException("끝난 플랜이라 새로 학습할 수 없어요");
 				return problemsBody(study);
 			} catch (RuntimeException e) {
 				throw e;
@@ -399,8 +403,19 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 				o.put("submitted", attempt != null);
 				if (attempt == null) return o;
 				em.refresh(attempt);                                   // 진단은 다른 트랜잭션에서 저장했다
+				// 다시 풀기 기록: 문제마다 지금 상태(마지막으로 낸 답)와 처음 맞힌 다시 풀기 회차
+				Map<Long, String> nowStatus = new HashMap<>();
+				Map<Long, Integer> fixedAt = new HashMap<>();
+				for (StudyAnswer r : studyAnswerRepository.findByAttempt_Study_StudyIdAndAttempt_SubmittedAtIsNotNullOrderByAttempt_AttemptId(studyId)) {
+					if (r.getAttempt().getAttemptId() < attempt.getAttemptId()) continue;   // 이번 처음 풀기 뒤의 기록만
+					Long pid = r.getStudyProblem().getStudyProblemId();
+					nowStatus.put(pid, r.getAnswerStatus());
+					if (ATTEMPT_RETRY.equals(r.getAttempt().getAttemptType()) && Boolean.TRUE.equals(r.getIsCorrect()))
+						fixedAt.putIfAbsent(pid, r.getAttempt().getAttemptNo());
+				}
 				List<Map<String, Object>> list = new ArrayList<>();
 				int correct = 0;
+				int nowCorrect = 0;
 				for (StudyAnswer a : studyAnswerRepository.findByAttempt_AttemptIdOrderByStudyProblem_ProblemNo(attempt.getAttemptId())) {
 					StudyProblem p = a.getStudyProblem();
 					Map<String, Object> ex = p.getExplanation() == null ? Map.of() : OM.readValue(p.getExplanation(), Map.class);
@@ -413,12 +428,18 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 					one.put("status", a.getAnswerStatus());              // CORRECT / WRONG / UNKNOWN / UNANSWERED
 					one.put("mistake", mistakeOf(ex, a.getChoice()));    // 고른 답이 나오는 실수(확인된 것만). 정답 번호는 보내지 않는다(다시 풀 수 있게)
 					one.put("isCorrect", a.getIsCorrect());
+					String now = nowStatus.getOrDefault(p.getStudyProblemId(), a.getAnswerStatus());
+					one.put("nowStatus", now);                           // 다시 풀기까지 본 지금 상태
+					one.put("fixedRetryNo", fixedAt.get(p.getStudyProblemId()));   // 다시 풀기 몇 회째에 맞혔는지 (처음에 맞혔거나 아직 못 맞혔으면 null)
 					if (Boolean.TRUE.equals(a.getIsCorrect())) correct++;
+					if ("CORRECT".equals(now)) nowCorrect++;
 					list.add(one);
 				}
 				o.put("attemptId", attempt.getAttemptId());
 				o.put("total", list.size());
-				o.put("correct", correct);
+				o.put("correct", correct);                             // 처음 풀기 점수 (진단·통계 기준)
+				o.put("nowCorrect", nowCorrect);                       // 다시 풀기까지 맞힌 수
+				o.put("remaining", list.size() - nowCorrect);          // 아직 못 맞힌 문제 → 0이 아니면 다시 풀기
 				o.put("diagnosis", attempt.getAiDiagnosis());
 				o.put("submittedAt", attempt.getSubmittedAt());
 				o.put("elapsedSec", java.time.Duration.between(attempt.getStartedAt(), attempt.getSubmittedAt()).getSeconds());
@@ -550,6 +571,15 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 						one.put("hintLevel", hint);
 						one.put("mistake", mistakeOf(ex, choice));       // 정답 번호는 보내지 않는다(해설 보기에서)
 						items.add(one);
+					}
+					// 다시 풀어 맞힌 문제는 이미 넣은 오답노트를 해결로 바꾼다 (아직 안 넣었으면 학습 마치기 때 해결로 들어간다)
+					List<Long> fixed = new ArrayList<>();
+					for (Map<String, Object> it : items) if (Boolean.TRUE.equals(it.get("isCorrect"))) fixed.add((Long) it.get("studyProblemId"));
+					if (!fixed.isEmpty()) {
+						for (WrongNote w : em.createQuery(
+								"select w from WrongNote w where w.status = 'ACTIVE' and w.studyAnswer.studyProblem.studyProblemId in :ids", WrongNote.class)
+								.setParameter("ids", fixed)
+								.getResultList()) w.setStatus("RESOLVED");
 					}
 					Map<String, Object> o = new LinkedHashMap<>();
 					o.put("studyId", studyId);
@@ -844,5 +874,46 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 		if (a == null) return b;
 		if (b == null) return a;
 		return a + " " + b;
+	}
+
+	@Override
+	@Transactional
+	public void changeStudyDay(Long memberId, Long studyId, LocalDate day) throws Exception {
+		Study study = studyRepository.findById(studyId).orElseThrow(()->new Exception("할 일 조회 오류(날짜 수정 중)"));
+		if(!study.getPlan().getMember().getMemberId().equals(memberId)) {
+			throw new Exception("할 일 수정중 본인 할 일 아님");
+		}
+		if(!study.getPlan().getStatus().equals("ACTIVE")) {
+			throw new Exception("할 일 수정중 진행중인 플랜의 할 일이 아님");
+		}
+		if(!study.getIsActive()) {
+			throw new Exception("할 일 수정중 비할성화 된 할 일");
+		}
+		if(study.getChecked()) {
+			throw new Exception("할 일 수정중 이미 체크 된 할 일");
+		} 
+		if (day.isBefore(LocalDate.now())) {
+		    throw new Exception("지난 날짜로는 옮길 수 없어요");
+		}
+		if (day.isBefore(study.getPlan().getStartDate()) || day.isAfter(study.getPlan().getEndDate())) {
+		    throw new Exception("플랜 기간 안의 날짜만 고를 수 있어요");
+		}
+		study.setStudyDate(day);
+	}
+
+	@Override
+	@Transactional
+	public void deleteStudy(Long memberId, Long studyId) throws Exception {
+		Study study = studyRepository.findById(studyId).orElseThrow(()->new Exception("할 일 조회 오류(플랜에서 제외)"));
+		if(!study.getPlan().getMember().getMemberId().equals(memberId)) {
+			throw new Exception("할 일 제거중 본인 할 일 아님");
+		}
+		if(!study.getPlan().getStatus().equals("ACTIVE")) {
+			throw new Exception("할 일 제거중 진행중인 플랜의 할 일이 아님");
+		}
+		if(!study.getIsActive()) {
+			throw new Exception("할 일 제거중 비할성화 된 할 일");
+		}
+		study.setIsActive(false);
 	}
 }

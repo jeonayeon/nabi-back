@@ -32,6 +32,9 @@ public class PlanServiceImpl implements PlanService {
 	
 	@Autowired
 	private PlanWeekCheckRepository planWeekCheckRepository;
+
+	@Autowired
+	private PlanWeekCheckService planWeekCheckService;
 	
 	@Autowired
 	private PlanRepository planRepository;
@@ -54,6 +57,27 @@ public class PlanServiceImpl implements PlanService {
 	@Transactional(readOnly = true)
 	@Override
 	public Map<String, Object> week(Long memberId, String type, LocalDate date) throws Exception {
+		LocalDate monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+		LocalDate sunday = date.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+		return planView(memberId, type, monday, sunday);
+	}
+
+	// 월간: date가 속한 달을 달력 칸 그대로(첫 주 월요일 ~ 마지막 주 일요일) 조회. 응답은 주간과 같고 monthStart/monthEnd가 더 있다
+	@Transactional(readOnly = true)
+	@Override
+	public Map<String, Object> month(Long memberId, String type, LocalDate date) throws Exception {
+		LocalDate first = date.withDayOfMonth(1);
+		LocalDate last = date.with(TemporalAdjusters.lastDayOfMonth());
+		Map<String, Object> result = planView(memberId, type,
+				first.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
+				last.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)));
+		result.put("monthStart", first);
+		result.put("monthEnd", last);
+		return result;
+	}
+
+	// 주간·월간 공통: 진행 중 플랜 정보와 monday~sunday 사이의 할 일·시험 (weekStart/weekEnd = 조회한 범위)
+	private Map<String, Object> planView(Long memberId, String type, LocalDate monday, LocalDate sunday) throws Exception {
 		if (!type.equals("NAESIN") && !type.equals("JEONGSI")) {
 			throw new IllegalArgumentException("플랜 타입이 올바르지 않습니다: " + type);
 		}
@@ -66,8 +90,9 @@ public class PlanServiceImpl implements PlanService {
 		result.put("planEndDate", activePlan.getEndDate());
 		result.put("planId", activePlan.getPlanId());
 
+		// [주간 점검] 이번 주(오늘 기준 월요일) 점검이 아직 없거나 PENDING이면 true. 플랜 첫 주에는 false
 		result.put("isWeekCheck",
-				planWeekCheckRepository.existsByPlan_PlanIdAndStatus(activePlan.getPlanId(), "PENDING"));
+				planWeekCheckService.isDue(activePlan.getPlanId(), activePlan.getStartDate(), activePlan.getEndDate()));
 
 		// 지난 플랜: 제목과 기간만
 		List<Map<String, Object>> pastPlanList = new ArrayList<>();
@@ -93,9 +118,7 @@ public class PlanServiceImpl implements PlanService {
 		if (activePlan.getMathSubjectPlanId() != null) subjects.add("MATH");
 		result.put("subjects", subjects);
 
-		// 이번주 할 일: 월~일, 플랜 id로 조회
-		LocalDate monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-		LocalDate sunday = date.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+		// 이번주 할 일: 월~일(월간이면 달력 범위), 플랜 id로 조회
 		List<Map<String, Object>> studyList = new ArrayList<>();
 		for (Study s : studyRepository.findByPlan_PlanIdAndIsActiveTrueAndStudyDateBetweenOrderByStudyDateAscStudyIdAsc(
 				activePlan.getPlanId(), monday, sunday)) {
@@ -103,6 +126,15 @@ public class PlanServiceImpl implements PlanService {
 			one.put("studyId", s.getStudyId());
 			one.put("subject", subjectOf.get(s.getSubjectPlan().getSubjectPlanId()));
 			one.put("category", s.getCategory());
+			one.put("hasProblem", s.getHasProblem());
+
+			// 학습 제안 원본 및 출처
+			one.put("sourceSuggestId", s.getSourceSuggest() == null
+			        ? null : s.getSourceSuggest().getSuggestId());
+
+			one.put("originType", s.getSourceSuggest() == null
+			        ? null : s.getSourceSuggest().getOriginType());
+
 			one.put("title", s.getTitle());
 			one.put("studyDate", s.getStudyDate());
 			one.put("estMinutes", s.getEstMinutes());
@@ -236,6 +268,10 @@ public class PlanServiceImpl implements PlanService {
 			dayStudyList.add(one);
 		}
 		result.put("dayStudyList", dayStudyList);
+		// [끝난 플랜] 학습하기를 열 수 있는지: 진행 중이거나, 끝났어도 개념 카드를 이미 만든 할 일 (끝난 플랜은 AI로 새로 만들지 않는다)
+		Study self = studyRepository.findById(studyId).orElse(null);
+		boolean conceptMade = self != null && self.getSourceSuggest() != null && self.getSourceSuggest().getConceptCreatedAt() != null;
+		result.put("canStudy", "ACTIVE".equals(planDto.getStatus()) || conceptMade);
 		return result;
 	}
 
@@ -307,11 +343,15 @@ public class PlanServiceImpl implements PlanService {
 		if (memo != null && memo.isEmpty()) memo = null;
 		if (memo != null && memo.length() > MEMO_MAX) throw new IllegalArgumentException("메모는 " + MEMO_MAX + "자까지 쓸 수 있습니다");
 
+		// 문제풀이가 있는 할 일인지: 추가 창의 체크 값. 안 오면 문제집(문제풀이) 종류만 true
+		boolean hasProblem = body.get("hasProblem") instanceof Boolean ? (Boolean) body.get("hasProblem") : "WORKBOOK".equals(kind);
+
 		Study saved = studyRepository.save(Study.builder()
 				.studyGroupId(0L)                  // 저장 뒤 자기 id로 바꾼다 (직접 넣은 할 일은 혼자 한 묶음)
 				.plan(plan)
 				.subjectPlan(subjectPlan)
 				.category("USER_" + kind)
+				.hasProblem(hasProblem)
 				.title(title)
 				.studyDate(studyDate)
 				.estMinutes(minutes)
@@ -325,6 +365,7 @@ public class PlanServiceImpl implements PlanService {
 		one.put("studyId", saved.getStudyId());
 		one.put("subject", subject);
 		one.put("category", saved.getCategory());
+		one.put("hasProblem", saved.getHasProblem());
 		one.put("title", saved.getTitle());
 		one.put("studyDate", saved.getStudyDate());
 		one.put("estMinutes", saved.getEstMinutes());

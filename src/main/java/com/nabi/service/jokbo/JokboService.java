@@ -42,8 +42,13 @@ public interface JokboService {
 	// 작성 중 취소 - 사진·문항·답까지 전부 삭제
 	void cancelDraft(Long memberId, Long jokboId) throws Exception;
 	
-	// 족보 분석
+	// 족보 하나 분석 - 단원·유형·서술형 주제·난이도·오답 원인 (승인된 족보만)
 	Map<String, Object> analyzeJokbo(Long jokboId) throws Exception;
-	// 출제 경향
-	
+	// 경향 새로고침 - 우리 학교의 분석 안 된 승인 족보 전부 분석
+	Map<String, Object> analyzePending(Long memberId) throws Exception;
+	// 출제 · 오답 경향 - exam: "2-FINAL" (null이면 전체 시험)
+	Map<String, Object> trend(Long memberId, String subjectCode, Integer grade, String exam) throws Exception;
+
+	// 족보 답지 이미지 - PDF 정답 페이지와 같은 모양 (산 사람 · 올린 사람만)
+	byte[] answerImage(Long memberId, Long jokboId) throws Exception;
 }

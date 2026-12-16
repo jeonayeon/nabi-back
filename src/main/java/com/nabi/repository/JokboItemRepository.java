@@ -27,4 +27,7 @@ public interface JokboItemRepository extends JpaRepository<JokboItem, Long> {
 	// 경향 - 내 학교 · 과목의 승인된 족보 문항 (족보 정보까지 한 번에)
 	@Query("select i from JokboItem i join fetch i.jokbo j where j.school.schoolId = :schoolId and j.subjectCode.subjectCode = :subjectCode and j.status = 'APPROVED'")
 	List<JokboItem> findTrendItems(@Param("schoolId") Long schoolId, @Param("subjectCode") String subjectCode);
+	
+	// 정답이 하나라도 저장되어 있는지
+	boolean existsByJokbo_JokboIdAndAnswerIsNotNull(Long jokboId);
 }

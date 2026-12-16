@@ -1,8 +1,10 @@
 package com.nabi.controller.plan;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanStudyService;
 
 /**
  * 내신·정시 공통 플래너 API.
@@ -22,6 +25,9 @@ public class PlanController {
 
 	@Autowired
 	private PlanMakeService planMakeService;
+	
+	@Autowired
+	private PlanStudyService planStudyService;
 
 	//ai제안 개념 만들기: 저장된 카드가 있으면 그대로, 없으면 AI로 만들어 저장한다. 응답의 planType으로 화면 테마를 고른다
 	@PostMapping("/plan/study/concept")
@@ -46,6 +52,31 @@ public class PlanController {
 			return ResponseEntity.ok(planMakeService.askConcept(principalDetails.getMember().getMemberId(), studyId,
 					q == null ? null : String.valueOf(q), body.get("history")));
 		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/plan/study/change/day")
+	public ResponseEntity<Void> changeDay(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId,
+			@RequestParam("day") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day){
+		try {
+			planStudyService.changeStudyDay(principalDetails.getMember().getMemberId(), studyId, day);
+			return ResponseEntity.ok().build();
+		}catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	@PostMapping("/plan/study/isActive/false")
+	public ResponseEntity<Void> isActiveFalse(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestParam("studyId") Long studyId){
+		try {
+			planStudyService.deleteStudy(principalDetails.getMember().getMemberId(), studyId);
+			return ResponseEntity.ok().build();
+		}catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}

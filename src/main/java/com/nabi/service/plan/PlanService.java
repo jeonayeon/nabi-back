@@ -6,6 +6,8 @@ import java.util.Map;
 
 public interface PlanService {
 	public Map<String, Object> week(Long memberId, String type, LocalDate date) throws Exception;
+	/** 월간: date가 속한 달의 달력 범위(첫 주 월요일~마지막 주 일요일). 응답은 week와 같고 monthStart/monthEnd가 더 있다 */
+	public Map<String, Object> month(Long memberId, String type, LocalDate date) throws Exception;
 	boolean isActive(Long memberId, String type) throws Exception;
 	public List<Map<String, Object>> pastPlan(Long memberId, String type) throws Exception;
 	public Long planEnd(Long memberId, Long planId, String type) throws Exception;

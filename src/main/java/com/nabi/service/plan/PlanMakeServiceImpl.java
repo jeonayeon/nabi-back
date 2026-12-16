@@ -44,6 +44,7 @@ import com.nabi.repository.PlanRepository;
 import com.nabi.repository.PlanSuggestionRepository;
 import com.nabi.repository.StudyRepository;
 import com.nabi.repository.SubjectLearningItemRepository;
+import com.nabi.service.leveltest.LevelTestPlanLinkService;
 import com.nabi.repository.SubjectPlanRepository;
 import com.nabi.util.PythonClient;
 
@@ -70,6 +71,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
  
 	@Autowired
 	private StudyRepository studyRepository;
+	
+	// 레벨테스트 학습 제안 연동
+	@Autowired
+	private LevelTestPlanLinkService levelTestPlanLinkService;
  
 	@Autowired
 	private PlatformTransactionManager transactionManager;
@@ -96,7 +101,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	}
 
 	private static final String SUGGEST_TITLE_TAIL = " 개념 + 점검";   // 제안 제목은 "{topic} 개념 + 점검"으로 만든다
-	private static final Map<String, String> SUGGEST_TYPE_NAME = Map.of("SCOPE", "범위 제안");
+	private static final Map<String, String> SUGGEST_TYPE_NAME = Map.of("SCOPE", "범위 제안", "LEVEL_TEST", "레벨테스트");
 
 	@Override
 	public Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception {
@@ -138,6 +143,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		cardOut.remove("plan");                                   // 문제 설계는 화면에 안 보낸다
 		out.put("concept", cardOut);
 		out.put("created", created);
+		// [끝난 플랜] 문제를 풀 수 있는지: 진행 중이거나, 끝났어도 이미 만든 문제가 있으면 (끝난 플랜은 새 문제를 만들지 않는다)
+		out.put("canPractice", "ACTIVE".equals(study.getPlan().getStatus())
+				|| em.createQuery("select count(p) from StudyProblem p where p.study.studyId = :sid and p.origin = 'EXAMPLE'", Long.class)
+						.setParameter("sid", studyId).getSingleResult() > 0);
 		return out;
 	}
 
@@ -157,6 +166,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			Study study = suggestStudy(studyId);
 			PlanSuggestion ps = freshSuggest(study);
 			if (ps.getConceptCreatedAt() != null) return null;
+			// [끝난 플랜] 이미 만든 개념은 볼 수 있지만, 끝난 플랜에서 AI로 새로 만들지는 않는다
+			if (!"ACTIVE".equals(study.getPlan().getStatus())) throw new IllegalArgumentException("끝난 플랜이라 새로 학습할 수 없어요");
 			String planType = study.getPlan().getPlanType();
 			String code = study.getSubjectPlan().getSubjectCode().getSubjectCode();
 			Member m = study.getPlan().getMember();
@@ -673,8 +684,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	/** 종류별로 저장하는 반영 데이터 키. 팀원 데이터 형식이 정해지기 전이라 반영/미반영만 저장한다 */
 	// TODO 목표 등급(로드맵)과 약점을 비율 계산(/ratio)이나 AI 요청에 넣는 방법은 정의서가 나오면 정한다
 	private static final Map<String, List<String>> APPLIED_KEYS = Map.of(
-			"NAESIN", List.of("roadmap", "jokbo", "goalGrade"),
-			"JEONGSI", List.of("roadmap", "weakness", "goalGrade"));
+	        "NAESIN", List.of("roadmap", "jokbo", "goalGrade", "levelTest"),
+	        "JEONGSI", List.of("roadmap", "weakness", "goalGrade", "levelTest"));
 
 	/** 정해진 키만 true/false로 남기고 나머지는 버린다. 값이 없는 옛 요청은 null(저장 안 함) */
 	private static String appliedDataOf(Object raw, String planType) throws Exception {
@@ -1380,7 +1391,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	 */
 	@Override
 	public Map<String, Object> draft(Map<String, Object> body, String planType) throws Exception {
-		checkPlanType(planType);
+	    return draftInternal(body, null, planType);
+	}	
+	private Map<String, Object> draftInternal(Map<String, Object> body, Long memberId, String planType) throws Exception {
+	    checkPlanType(planType);
 		List<Map<String, Object>> subjects = new ArrayList<>();
 		for (Object o : (List<?>) body.get("subjects")) subjects.add((Map<String, Object>) o);
 
@@ -1395,6 +1409,37 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			suggestions.put("suggestions", new ArrayList<>());
 			suggestions.put("fallback", true);
 		}
+		
+		// 레벨테스트 학습 제안 병합
+		List<Map<String, Object>> mergedSuggestions =
+		        new ArrayList<>();
+
+		// 기존 학습 제안 유지
+		if (suggestions.get("suggestions") instanceof List) {
+
+		    for (Object obj : (List<?>) suggestions.get("suggestions")) {
+
+		        if (!(obj instanceof Map)) {
+		            continue;
+		        }
+
+		        Map<String, Object> item =
+		                new LinkedHashMap<>((Map<String, Object>) obj);
+
+		        item.putIfAbsent("originType", "SCOPE");
+
+		        mergedSuggestions.add(item);
+		    }
+		}
+
+		// 레벨테스트 학습 제안 추가
+		List<Map<String, Object>> levelTestSuggestions =
+		        buildLevelTestSuggestions(body, memberId, planType);
+
+		mergedSuggestions.addAll(levelTestSuggestions);
+
+		suggestions = new LinkedHashMap<>(suggestions);
+		suggestions.put("suggestions", mergedSuggestions);
 
 		// 2) 5-A 이름 다듬기 (과목별). 실패하면 그 과목은 라벨 없이 간다 (allocateSlots가 항목 이름으로 대신함)
 		Map<String, Object> labels = new LinkedHashMap<>();
@@ -1489,6 +1534,25 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				slot.put("reason", sg.get("reason"));
 				slot.put("reasonTags", sg.get("tags"));
 				slot.put("steps", sg.get("steps"));
+				
+				// 학습 제안 출처 전달
+				slot.put("originType", sg.get("originType"));
+
+				// 레벨테스트 원본 정보 전달
+				if ("LEVEL_TEST".equals(text(sg.get("originType")))) {
+
+				    slot.put("originName", "레벨테스트");
+
+				    slot.put(
+				            "levelTestSessionId",
+				            sg.get("levelTestSessionId")
+				    );
+
+				    slot.put(
+				            "levelTestRecommendationNo",
+				            sg.get("levelTestRecommendationNo")
+				    );
+				}
 			}
 		}
 	}
@@ -1704,6 +1768,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 			Map<String, Object> item = itemsOf.getOrDefault(s.code, new HashMap<>()).get(s.itemKey);
 			String title;
+			boolean hasProblem = false;                                      // 문제풀이가 있는 할 일인지 (동사가 "풀기"이고 시험 직전 복습이 아닐 때)
 			if (s.itemKey.isEmpty()) {
 				title = SUBJECT_NAME.get(s.code) + " 공부";
 			} else {
@@ -1712,6 +1777,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				String verb = lv instanceof Map ? text(((Map<?, ?>) lv).get("verb")) : "";
 				if (label.isEmpty()) label = item == null ? s.itemKey : text(item.get("name"));
 				if (verb.isEmpty()) verb = (item != null && "LECTURE".equals(text(item.get("itemType")))) ? "듣기" : "정리";
+				hasProblem = "풀기".equals(verb) && !"FINAL_CHECK".equals(s.kind);
 				String shown = s.piece != null ? s.piece : s.range;
 				String tail = "FINAL_CHECK".equals(s.kind) ? " 복습" : (shown.isEmpty() ? "" : " " + shown) + " " + verb;
 				if (label.length() + tail.length() > 30) {                       // 30자를 넘으면 이름을 줄인다
@@ -1724,6 +1790,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			row.put("itemKey", s.itemKey.isEmpty() ? null : s.itemKey);
 			row.put("itemType", item == null ? null : item.get("itemType"));
 			row.put("title", title);
+			row.put("hasProblem", hasProblem);
 			row.put("minutes", s.minutes);
 			row.put("fixed", s.fixed);
 			row.put("groupKey", s.itemKey.isEmpty() ? null : slotKey(s));   // 할 일 설명(이유·태그·단계)을 같이 쓰는 묶음: 과목|구간|항목
@@ -1788,10 +1855,30 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				int rec = e.getValue().size();
 				int per = Math.max(1, eligible.size() / rec);
 				for (int n = 0; n < rec; n++) {
-					Set<String> picked = new LinkedHashSet<>();
-					int a = n * per, b = Math.min(a + Math.min(SUGGEST_DAYS, per), eligible.size());
-					for (int k = a; k < b; k++) picked.add(eligible.get(k));
-					sugDays.put(text(e.getValue().get(n).get("seedId")), picked);
+
+				    Set<String> picked = new LinkedHashSet<>();
+
+				    Map<String, Object> suggestion = e.getValue().get(n);
+
+				    boolean isLevelTest =
+				            "LEVEL_TEST".equals(text(suggestion.get("originType")));
+
+				    // 레벨테스트 제안은 우선 하루에 배정
+				    // 기존 학습 제안은 기존 배정 일수 유지
+				    int suggestDays = isLevelTest ? 1 : SUGGEST_DAYS;
+
+				    int a = n * per;
+
+				    int b = Math.min(
+				            a + Math.min(suggestDays, per),
+				            eligible.size()
+				    );
+
+				    for (int k = a; k < b; k++) {
+				        picked.add(eligible.get(k));
+				    }
+
+				    sugDays.put(text(suggestion.get("seedId")), picked);
 				}
 			}
 			// 1) 날짜·과목마다 슬롯 만들기: 고정 인강은 그대로, 남은 분은 구간의 portionPct대로 나눈다
@@ -1850,9 +1937,36 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 						if (sugDays.getOrDefault(text(cand.get("seedId")), new HashSet<>()).contains(day.toString())) { sgOne = cand; break; }
 					}
 					if (sgOne != null) {
-						int give = Math.min(SUGGEST_MINUTES, (total / 2) / 5 * 5);
-						give = Math.min(give, rest / 5 * 5);
-						if (give > 0) {
+
+					    boolean isLevelTest =
+					            "LEVEL_TEST".equals(text(sgOne.get("originType")));
+
+					    // 기존 학습 제안 시간 유지
+					    int suggestMinutes = SUGGEST_MINUTES;
+
+					    // 레벨테스트 학습 제안 시간 적용
+					    if (isLevelTest) {
+					        suggestMinutes = intOf(sgOne.get("estMinutes"));
+
+					        if (suggestMinutes <= 0) {
+					            suggestMinutes = 30;
+					        }
+					    }
+
+					    // 기존 시간 배분 제한 유지
+					    int give = Math.min(
+					            suggestMinutes,
+					            (total / 2) / 5 * 5
+					    );
+
+					    give = Math.min(give, rest / 5 * 5);
+
+					    // 레벨테스트는 추천 시간을 모두 확보할 수 있을 때만 배정
+					    if (isLevelTest && give < suggestMinutes) {
+					        give = 0;
+					    }
+
+					    if (give > 0) {
 							Slot sg = new Slot();
 							sg.code = code;
 							sg.seedId = text(sgOne.get("seedId"));
@@ -1967,11 +2081,27 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 	 
 			// 같은 종류의 진행 중 플랜이 있으면 만들 수 없다 (내신, 정시는 하나씩 따로)
-			if (planRepository.existsByMember_MemberIdAndPlanTypeAndStatus(memberId, planType, "ACTIVE")) {
-				throw new IllegalStateException("이미 진행 중인 플랜이 있어요");
+			if (planRepository.existsByMember_MemberIdAndPlanTypeAndStatus(
+			        memberId, planType, "ACTIVE")) {
+
+			    throw new IllegalStateException("이미 진행 중인 플랜이 있어요");
 			}
-	 
-			List<Map<String, Object>> subjects = (List<Map<String, Object>>) body.get("subjects");
+
+			// 레벨테스트 반영 여부 확인
+			if (req.get("appliedData") instanceof Map) {
+			    body.put("appliedData", req.get("appliedData"));
+			}
+
+			// 레벨테스트 학습 제안 원본 검증
+			validateLevelTestSuggestions(
+			        body,
+			        result,
+			        memberId,
+			        planType
+			);
+
+			List<Map<String, Object>> subjects =
+			        (List<Map<String, Object>>) body.get("subjects");
 			LocalDate start = null, end = null;
 			Map<String, Integer> ratio = new LinkedHashMap<>();
 	 
@@ -2065,13 +2195,49 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					SubjectPlan sp = spByCode.get(text(sg.get("subject")));
 					if (sp == null) continue;
 					String seed = text(sg.get("seedId"));
+
+					boolean isLevelTest =
+					        "LEVEL_TEST".equals(text(sg.get("originType")));
+
+					Long levelTestSessionId = null;
+					Integer levelTestRecommendationNo = null;
+
+					if (isLevelTest) {
+
+					    levelTestSessionId =
+					            ((Number) sg.get("levelTestSessionId"))
+					                    .longValue();
+
+					    levelTestRecommendationNo =
+					            ((Number) sg.get("levelTestRecommendationNo"))
+					                    .intValue();
+					}
+
 					PlanSuggestion ps = PlanSuggestion.builder()
-							.subjectPlan(sp)
-							.originType("SCOPE")                  // 임시 값. 정해지면 바꾼다
-							.title(text(sg.get("title")))
-							.reason(sg.get("reason") == null ? null : text(sg.get("reason")))
-							.steps(json(sg.get("steps")))
-							.build();
+					        .subjectPlan(sp)
+
+					        .originType(isLevelTest
+					                ? "LEVEL_TEST" : "SCOPE")
+
+					        .levelTestSessionId(levelTestSessionId)
+
+					        .levelTestRecommendationNo(
+					                levelTestRecommendationNo)
+
+					        .title(text(sg.get("title")))
+
+					        .reason(sg.get("reason") == null
+					                ? null : text(sg.get("reason")))
+
+					        .steps(json(sg.get("steps")))
+
+					        .estMinutes(isLevelTest
+					                ? Integer.valueOf(intOf(sg.get("estMinutes")))
+					                : null)
+
+					        .status("OFFERED")
+
+					        .build();
 					sgRawBySeed.put(seed, sg);
 					LocalDate[] r = sgRange.get(seed);
 					if (r != null) {
@@ -2094,7 +2260,52 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					String seed = text(slot.get("seedId"));
 					if (!seed.isEmpty()) {                       // 제안 칸: 제안과 연결해서 저장한다
 						PlanSuggestion ps = sgBySeed.get(seed);
-						if (ps == null) throw new IllegalArgumentException("제안을 찾을 수 없어요: " + seed);
+
+						if (ps == null) {
+						    throw new IllegalArgumentException(
+						            "제안을 찾을 수 없어요: " + seed
+						    );
+						}
+
+						// 학습 일정과 학습 제안의 과목 일치 여부 확인
+						if (spByCode.get(code) == null
+						        || !ps.getSubjectPlan().getSubjectPlanId().equals(
+						                spByCode.get(code).getSubjectPlanId())) {
+
+						    throw new IllegalArgumentException(
+						            "학습 제안과 학습 일정의 과목이 일치하지 않습니다."
+						    );
+						}
+
+						// 레벨테스트 학습 일정 검증
+						if ("LEVEL_TEST".equals(ps.getOriginType())) {
+
+						    Map<String, Object> original =
+						            sgRawBySeed.get(seed);
+
+						    if (intOf(slot.get("minutes"))
+						            != intOf(original.get("estMinutes"))
+						            || !sgSum.get(seed).equals(
+						                    Integer.valueOf(intOf(original.get("estMinutes"))))) {
+
+						        throw new IllegalArgumentException(
+						                "레벨테스트 학습 배정 시간이 올바르지 않습니다."
+						        );
+						    }
+
+						    if (d.isBefore(start)
+						            || d.isAfter(end)
+						            || d.isBefore(LocalDate.now())) {
+
+						        throw new IllegalArgumentException(
+						                "레벨테스트 학습 배정 날짜가 올바르지 않습니다."
+						        );
+						    }
+
+						    // 원본 학습 제목 사용
+						    slot.put("title", ps.getTitle());
+						}
+
 						studies.add(Study.builder()
 								.studyGroupId(ps.getSuggestId())          // 항목 id와 겹칠 수 있어 source_suggest_id로 구분한다
 								.plan(plan)
@@ -2128,6 +2339,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 							.plan(plan)
 							.subjectPlan(spByCode.get(code))
 							.category(slot.get("itemType") == null ? null : text(slot.get("itemType")))
+							.hasProblem(Boolean.TRUE.equals(slot.get("hasProblem")))
 							.title(text(slot.get("title")))
 							.studyDate(d)
 							.estMinutes(intOf(slot.get("minutes")))
@@ -2146,5 +2358,257 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			out.put("suggestCount", sgBySeed.size());
 			return out;
 		}
+		
+		@Override
+		public Map<String, Object> draft(Map<String, Object> body, Long memberId, String planType) throws Exception {
+		    return draftInternal(body, memberId, planType);
+		}
+		
+		/**
+		 * 레벨테스트 학습 제안을 기존 플랜 학습 제안 형식으로 변환
+		 */
+		@SuppressWarnings("unchecked")
+		private List<Map<String, Object>> buildLevelTestSuggestions(
+		        Map<String, Object> body,
+		        Long memberId,
+		        String planType
+		) {
 
+		    List<Map<String, Object>> result = new ArrayList<>();
+
+		    // 1. 로그인 회원이 없는 기존 호출은 제외
+		    if (memberId == null) {
+		        return result;
+		    }
+
+		    // 2. 레벨테스트 반영 여부 확인
+		    if (!(body.get("appliedData") instanceof Map)) {
+		        return result;
+		    }
+
+		    Map<?, ?> appliedData = (Map<?, ?>) body.get("appliedData");
+
+		    if (!Boolean.TRUE.equals(appliedData.get("levelTest"))) {
+		        return result;
+		    }
+
+		    // 3. 플랜에서 선택한 과목 확인
+		    Set<String> selectedSubjects = new HashSet<>();
+
+		    if (body.get("subjects") instanceof List) {
+
+		        for (Object obj : (List<?>) body.get("subjects")) {
+
+		            if (!(obj instanceof Map)) {
+		                continue;
+		            }
+
+		            Map<?, ?> subject = (Map<?, ?>) obj;
+
+		            selectedSubjects.add(
+		                    text(subject.get("subject"))
+		            );
+		        }
+		    }
+
+		    // 4. 반영할 레벨테스트 학년 및 범위 확인
+		    if (!(body.get("levelTestSelection") instanceof Map)) {
+		        return result;
+		    }
+
+		    Map<?, ?> levelTestSelection =
+		            (Map<?, ?>) body.get("levelTestSelection");
+
+		    // 5. 로그인 회원의 레벨테스트 학습 제안 조회
+		    Map<String, Object> response =
+		            levelTestPlanLinkService.getAvailableRecommendations(
+		                    memberId,
+		                    planType
+		            );
+
+		    Object raw = response.get("recommendations");
+
+		    if (!(raw instanceof List)) {
+		        return result;
+		    }
+
+		    // 6. 학습 제안 형식 변환
+		    for (Object obj : (List<?>) raw) {
+
+		        if (!(obj instanceof Map)) {
+		            continue;
+		        }
+
+		        Map<String, Object> recommendation =
+		                (Map<String, Object>) obj;
+
+		        String subjectCode =
+		                text(recommendation.get("subjectCode"));
+
+		        // 플랜에서 선택하지 않은 과목은 제외
+		        if (!selectedSubjects.contains(subjectCode)) {
+		            continue;
+		        }
+
+		        // 학년 및 범위가 확인되지 않은 결과는 제외
+		        Object selection = levelTestSelection.get(subjectCode);
+
+		        if (!(selection instanceof Map)) {
+		            continue;
+		        }
+
+		        Map<?, ?> selected = (Map<?, ?>) selection;
+
+		        if (!text(selected.get("gradeLevel")).equals(
+		                text(recommendation.get("gradeLevel")))) {
+		            continue;
+		        }
+
+		        if (!text(selected.get("scope")).equals(
+		                text(recommendation.get("scope")))) {
+		            continue;
+		        }
+
+		        Long sessionId =
+		                ((Number) recommendation.get(
+		                        "levelTestSessionId")).longValue();
+
+		        Integer recommendationNo =
+		                ((Number) recommendation.get(
+		                        "levelTestRecommendationNo")).intValue();
+
+		        // 기존 범위 제안과 충돌하지 않는 식별자
+		        String seedId =
+		                "LT-" + sessionId + "-" + recommendationNo;
+
+		        Map<String, Object> item = new LinkedHashMap<>();
+
+		        item.put("subject", subjectCode);
+		        item.put("seedId", seedId);
+		        item.put("topic", recommendation.get("unitName"));
+
+		        item.put("recommended", true);
+
+		        item.put("originType", "LEVEL_TEST");
+		        item.put("originName", "레벨테스트");
+
+		        item.put("levelTestSessionId", sessionId);
+		        item.put("levelTestRecommendationNo", recommendationNo);
+
+		        item.put("priority", recommendation.get("priority"));
+		        item.put("gradeLevel", recommendation.get("gradeLevel"));
+		        item.put("scope", recommendation.get("scope"));
+
+		        item.put("title", recommendation.get("title"));
+		        item.put("reason", recommendation.get("reason"));
+		        item.put("estMinutes", recommendation.get("estMinutes"));
+
+		        item.put("tags", List.of("레벨테스트"));
+		        item.put("steps", recommendation.get("steps"));
+
+		        result.add(item);
+		    }
+
+		    return result;
+		}
+
+		/**
+		 * 플랜 확정 시 레벨테스트 제안의 원본 정보 검증
+		 */
+		@SuppressWarnings("unchecked")
+		private void validateLevelTestSuggestions(
+		        Map<String, Object> body,
+		        Map<String, Object> result,
+		        Long memberId,
+		        String planType
+		) {
+
+		    Map<String, Map<String, Object>> validBySeed =
+		            new HashMap<>();
+
+		    Set<String> seenSeeds = new HashSet<>();
+
+		    List<Map<String, Object>> verified = new ArrayList<>();
+
+		    Object raw = result.get("suggestions");
+
+		    if (!(raw instanceof List)) {
+		        return;
+		    }
+
+		    // 회원 본인의 실제 추천 데이터 조회
+		    for (Map<String, Object> sg :
+		            buildLevelTestSuggestions(body, memberId, planType)) {
+
+		        validBySeed.put(text(sg.get("seedId")), sg);
+		    }
+
+		    for (Object obj : (List<?>) raw) {
+
+		        if (!(obj instanceof Map)) {
+		            throw new IllegalArgumentException(
+		                    "올바르지 않은 학습 제안입니다."
+		            );
+		        }
+
+		        Map<String, Object> sg =
+		                (Map<String, Object>) obj;
+
+		        String seed = text(sg.get("seedId"));
+		        String originType = text(sg.get("originType"));
+
+		        if (seed.isEmpty() || !seenSeeds.add(seed)) {
+
+		            throw new IllegalArgumentException(
+		                    "학습 제안 식별자가 없거나 중복되었습니다."
+		            );
+		        }
+
+		        boolean isLevelTest =
+		                seed.startsWith("LT-")
+		                || "LEVEL_TEST".equals(originType)
+		                || sg.get("levelTestSessionId") != null
+		                || sg.get("levelTestRecommendationNo") != null;
+
+		        // 기존 범위 제안 유지
+		        if (!isLevelTest) {
+		            verified.add(sg);
+		            continue;
+		        }
+
+		        // 실제 레벨테스트 원본 확인
+		        Map<String, Object> original =
+		                validBySeed.get(seed);
+
+		        if (original == null) {
+
+		            throw new IllegalArgumentException(
+		                    "유효하지 않은 레벨테스트 학습 제안입니다."
+		            );
+		        }
+
+		        if (!text(original.get("subject")).equals(
+		                text(sg.get("subject")))) {
+
+		            throw new IllegalArgumentException(
+		                    "레벨테스트 학습 제안의 과목이 일치하지 않습니다."
+		            );
+		        }
+
+		        if (!text(original.get("levelTestSessionId")).equals(
+		                text(sg.get("levelTestSessionId")))
+		                || !text(original.get("levelTestRecommendationNo")).equals(
+		                text(sg.get("levelTestRecommendationNo")))) {
+
+		            throw new IllegalArgumentException(
+		                    "레벨테스트 원본 정보가 일치하지 않습니다."
+		            );
+		        }
+
+		        // 프론트에서 받은 값 대신 서버의 원본 데이터 사용
+		        verified.add(new LinkedHashMap<>(original));
+		    }
+
+		    result.put("suggestions", verified);
+		}
 }

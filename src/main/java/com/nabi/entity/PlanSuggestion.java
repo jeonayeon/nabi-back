@@ -45,6 +45,14 @@ public class PlanSuggestion {
 
 	@Column(name = "origin_type", length = 20, nullable = false)
 	private String originType;
+	
+	// 원본 레벨테스트 세션 ID
+	@Column(name = "level_test_session_id")
+	private Long levelTestSessionId;
+
+	// 원본 AI 분석 내 추천 항목 번호
+	@Column(name = "level_test_recommendation_no")
+	private Integer levelTestRecommendationNo;
 
 	@Column(name = "title", length = 300, nullable = false)
 	private String title;
@@ -91,6 +99,8 @@ public class PlanSuggestion {
 				.suggestId(suggestId)
 				.subjectPlanId(subjectPlan == null ? null : subjectPlan.getSubjectPlanId())
 				.originType(originType)
+				.levelTestSessionId(levelTestSessionId)
+				.levelTestRecommendationNo(levelTestRecommendationNo)
 				.title(title)
 				.reason(reason)
 				.estMinutes(estMinutes)

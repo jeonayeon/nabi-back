@@ -4,14 +4,18 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +24,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -71,9 +76,10 @@ public class JokboServiceImpl implements JokboService {
 	@Value("${dupload}")
 	private String dupload;
 	
+	// 이름 묶기 결과 저장 - 같은 이름 목록이면 AI 다시 안 부름 (서버 켜져 있는 동안 유지)
+	private final Map<String, Map<String, String>> groupCache = new ConcurrentHashMap<>();
 	
 	private static final int MAX_FILES = 10;      // 한 번에 올릴 수 있는 사진 수
-	private static final int DEFAULT_PRICE = 100;  // 판매가 기본값 (관리자 설정 
 	
 	// 보유 중인 족보 {list: 이번 페이지 족보들, totalCount: 전체 구매 개수
 	@Override
@@ -113,6 +119,8 @@ public class JokboServiceImpl implements JokboService {
 					// 시험지 장수 = failName의 길이
 					one.put("pageCount", pageCount(jokbo.getFileName()));
 					one.put("purchaseAt", p.getPurchaseAt());
+					// 답지 유무
+					one.put("hasAnswerKey", jokboItemRepository.existsByJokbo_JokboIdAndAnswerIsNotNull(jokbo.getJokboId()));
 					return one;
 				}).collect(Collectors.toList());
 		
@@ -187,21 +195,51 @@ public class JokboServiceImpl implements JokboService {
 	public Map<String, Object> downloadPdf(Long memberId, Long jokboId) throws Exception {
 		Jokbo jokbo = canView(memberId, jokboId); // 산사람인지, 올린 사람인지 확인
 		
-		List<String> names = objectMapper.readValue(jokbo.getFileName(), List.class);
-		List<File> images = new ArrayList<>();
-		for(String name : names) {
-			File file = new File(dupload, name);
-			if(!file.exists()) throw new Exception("파일 없음: " + name);
-			images.add(file);
-		}
 		// 파일 이름 - "서울고등학교_2023_2학기_기말고사_수학.pdf"
 		String fileName = (jokbo.getSchool() == null ? "" : jokbo.getSchool().getName()+"_")
 				+ jokbo.getYear() + "_" + jokbo.getSemester() + "학기_"
 				+ EXAM_LABEL.getOrDefault(jokbo.getExamType(), jokbo.getExamType()) +"_"
 				+ jokbo.getSubject() + ".pdf";
+		
+		// 정답표 제목 - "서울고등학교 · 2023년 1학년 2학기 기말고사 · 수학"
+		String title = (jokbo.getSchool() == null ? "" : jokbo.getSchool().getName() + "_")
+				+ examLabel(jokbo) + "_" + jokbo.getSubject() + "_답지";
+		
+		// 문항 - 번호 · 유형 · 실제 정답 (학생 답은 안 보냄)
+		List<Map<String, Object>> itemList = jokboItemRepository.findByJokbo_JokboIdOrderByItemIdAsc(jokboId)
+				.stream()
+				.map(item -> {
+					Map<String, Object> m = new HashMap<>();
+					m.put("no", item.getItemNo());
+					m.put("type", item.getItemType());
+					m.put("answer", item.getAnswer());
+					return m;
+				}).collect(Collectors.toList());
+		
+		byte[] pdf;
+		try {
+			Map<String, Object> body = new HashMap<>();
+			body.put("title", title);
+			body.put("pages", pageList(jokbo));
+			body.put("items", itemList);
+			pdf = new RestTemplate().postForObject("http://localhost:8001/jokbo/pdf", body, byte[].class);
+			if(pdf == null || pdf.length == 0) throw new Exception("빈 PDF");
+		} catch(Exception e) {
+			e.printStackTrace();
+			// 정답표 없이 원본만 (지금까지 쓰던 방식)
+			List<String> names = objectMapper.readValue(jokbo.getFileName(), List.class);
+			List<File> images = new ArrayList<>();
+			for(String name : names) {
+				File file = new File(dupload, name);
+				if(!file.exists()) throw new Exception("파일 없음: " + name);
+				images.add(file);
+			}
+			pdf = PdfUtil.imagesToPdf(images);
+		}		
+
 		Map<String, Object> result = new HashMap<>();
 		result.put("name", fileName);
-		result.put("pdf", PdfUtil.imagesToPdf(images));
+		result.put("pdf", pdf);
 		return result;
 	}
 
@@ -241,6 +279,8 @@ public class JokboServiceImpl implements JokboService {
 		for(Map<String, Object> one : list) {
 			Long jokboId = (Long)one.get("jokboId");
 			one.put("bought", jokboPurchaseRepository.existsByMember_MemberIdAndJokbo_JokboId(memberId, jokboId));
+			// 답지 유무 - 정답이 하나라도 있으면
+			one.put("hasAnswerKey", jokboItemRepository.existsByJokbo_JokboIdAndAnswerIsNotNull(jokboId));			
 		}
 		
 		Map<String, Object> result = new HashMap<>();
@@ -287,6 +327,8 @@ public class JokboServiceImpl implements JokboService {
 					// 받은 포인트, 판매가
 					one.put("rewardPoint", jokbo.getRewardPoint());
 					one.put("price", jokbo.getPrice());
+					// 답지 유무 - 정답이 하나라도 있으면
+					one.put("hasAnswerKey", jokboItemRepository.existsByJokbo_JokboIdAndAnswerIsNotNull(jokbo.getJokboId()));					
 					return one;
 				}).collect(Collectors.toList());
 		Map<String, Object> result = new HashMap<>();
@@ -412,14 +454,15 @@ public class JokboServiceImpl implements JokboService {
 			throw new Exception(e.getMessage()); // 유틸 문구 그대로 화면에
 		}
 
-		// 4. 파일 저장 - 이름은 UUID, 올린 순서 = 쪽 순서
+		
+		// 4. 파일 저장 - 이름은 원본이름_회원번호_날짜시간_쪽, 올린 순서 = 쪽 순서
+		// 날짜시간은 초까지 - 같은 날 같은 이름(image.jpg 등)으로 또 올려도 안 겹치게
+		String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
 		List<String> names = new ArrayList<>();
 		try {
-			for(MultipartFile f : files) {
-				// 유틸이 확장자와 실제 형식이 같은지 확인했으니 확장자 그대로
-				String origin = f.getOriginalFilename().toLowerCase();
-				String ext = origin.endsWith(".png") ? ".png" : ".jpg";
-				String name = UUID.randomUUID() + ext;
+			for(int i = 0; i < files.size(); i++) {
+				MultipartFile f = files.get(i);
+				String name = saveName(f, memberId, time, i + 1);
 				f.transferTo(new File(dupload, name));
 				names.add(name);
 			}
@@ -434,7 +477,6 @@ public class JokboServiceImpl implements JokboService {
 					.grade(grade)
 					.subjectCode(subjectEntity)
 					.subject(subject)
-					.price(DEFAULT_PRICE)
 					.status("DRAFT") // 작성 중 - 마지막 '올리기'에서 PENDING으로
 					.fileName(objectMapper.writeValueAsString(names)) // ["uuid1.jpg","uuid2.png"]
 					.hasAnswer(false)              // 답 입력은 다음 단계(확인 화면)에서
@@ -620,7 +662,7 @@ public class JokboServiceImpl implements JokboService {
 			JokboItem item;
 			Long itemId = it.get("itemId") == null ? null : ((Number) it.get("itemId")).longValue();
 			if(itemId == null) {
-				// 새로 추가한 문항 - 위치 없음 (관리자가 검토할 때 자름)
+				// 새로 추가한 문항 - 위치는 학생이 잡은 값 (아래에서 넣음)
 				item = JokboItem.builder().jokbo(jokbo).itemNo(no).itemType(type).build();
 			} else {
 				item = itemMap.get(itemId);
@@ -629,17 +671,30 @@ public class JokboServiceImpl implements JokboService {
 			item.setItemNo(no);
 			item.setItemType(type);
 			item.setAnswer(answer);
-			// 잘못 잘림 → 위치 지우기 (관리자가 다시 자름)
-	        // 쪽 · 위치 - AI가 잡은 그대로거나, 학생이 직접 잡은 것 (없으면 null)
-	        item.setPageNo(it.get("page") == null ? null : ((Number) it.get("page")).intValue());
-	        item.setImageRegion(it.get("region") == null ? null : new ObjectMapper().writeValueAsString(it.get("region")));
+
+			// 쪽 · 위치 - 화면이 보낸 경우에만 바꿈 (안 보내면 AI가 잡은 위치 유지)
+			if(it.containsKey("page")) {
+				item.setPageNo(it.get("page") == null ? null : ((Number) it.get("page")).intValue());
+			}
+			if(it.containsKey("region")) {
+				item.setImageRegion(it.get("region") == null ? null : objectMapper.writeValueAsString(it.get("region")));
+			}
+			
 			jokboItemRepository.save(item);
 
-			// 맞았는지 - 내 답·정답 둘 다 있으면 비교, 아니면 AI가 읽은 채점 표시
-			// Boolean.valueOf - 삼항 결과를 대문자 Boolean으로 맞춰야 null이 와도 안 터짐
-			Boolean isCorrect = (pick != null && answer != null)
-					? Boolean.valueOf(pick.equals(answer))
-					: (itemId == null ? null : prevCorrect.get(itemId));
+			// 맞았는지
+			// 객관식 - 번호가 같으면 맞음
+			// 서술형 - 쓰는 방식이 달라도 맞을 수 있어서, 띄어쓰기 빼고 같으면 맞음
+			//          다르면 시험지 채점 표시(AI가 읽은 O/X)를 따름 (표시도 없으면 모름)
+			Boolean prev = itemId == null ? null : prevCorrect.get(itemId);
+			Boolean isCorrect;
+			if(pick == null || answer == null) {
+				isCorrect = prev;
+			} else if("CHOICE".equals(type)) {
+				isCorrect = Boolean.valueOf(pick.equals(answer));
+			} else {
+				isCorrect = pick.replaceAll("\\s", "").equals(answer.replaceAll("\\s", "")) ? Boolean.TRUE : prev;
+			}
 
 			if(pick != null || isCorrect != null) {
 				jokboAnswerRepository.save(JokboAnswer.builder()
@@ -671,6 +726,18 @@ public class JokboServiceImpl implements JokboService {
 		return s.isEmpty() ? null : s;	
 	}
 	
+	
+	// 저장 파일 이름 - 원본이름_회원번호_날짜시간_쪽.확장자
+	// 원본 이름은 한글·영문·숫자·-·_만 남김 (경로 꼬임 · 다른 폴더에 쓰기 방지)
+	private String saveName(MultipartFile file, Long memberId, String time, int page) {
+		String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+		int dot = original.lastIndexOf('.');
+		String ext = dot >= 0 && original.substring(dot).toLowerCase().equals(".png") ? ".png" : ".jpg";
+		String base = (dot > 0 ? original.substring(0, dot) : original).replaceAll("[^가-힣a-zA-Z0-9_-]", "_");
+		if(base.isEmpty()) base = "page";
+		if(base.length() > 50) base = base.substring(0, 50);
+		return base + "_" + memberId + "_" + time + "_" + page + ext;
+	}
 	
 	// 작성 중 족보 통째로 지우기 - 답 → 문항 → 족보 순서 (FK 때문에 자식부터), 사진 파일까지
 	private void deleteDraft(Jokbo jokbo) throws Exception {
@@ -747,9 +814,12 @@ public class JokboServiceImpl implements JokboService {
 			item.setEssayTopic(blankToNull(r.get("topic")));
 			item.setDifficulty(r.get("difficulty") == null ? null : ((Number) r.get("difficulty")).intValue());
 			jokboItemRepository.save(item);
+			
 			JokboAnswer a = ansMap.get(itemId);
 			if(a != null) {
 				a.setMistake(blankToNull(r.get("mistake")));
+				a.setMistakeDetail(blankToNull(r.get("mistakeDetail")));
+				a.setMistakeFix(blankToNull(r.get("mistakeFix")));
 				jokboAnswerRepository.save(a);
 			}
 			count++;
@@ -776,5 +846,384 @@ public class JokboServiceImpl implements JokboService {
 			pages.add(page);
 		}
 		return pages;
+	}
+
+	// 경향 새로고침 - 우리 학교의 분석 안 된 승인 족보 전부 (하나 실패해도 나머지는 계속)
+	@Override
+	public Map<String, Object> analyzePending(Long memberId) throws Exception {
+		Member member = memberRepository.findById(memberId)
+				.orElseThrow(() -> new Exception("회원 정보가 없어요"));
+		if(member.getSchool() == null) throw new Exception("내 학교를 먼저 등록해 주세요");
+
+		List<Long> ids = jokboQueryRepository.findUnanalyzedIds(member.getSchool().getSchoolId());
+		int done = 0, fail = 0;
+		for(Long id : ids) {
+			try {
+				analyzeJokbo(id);
+				done++;
+			} catch(Exception e) {
+				e.printStackTrace();
+				fail++;
+			}
+		}
+		Map<String, Object> map = new HashMap<>();
+		map.put("done", done);
+		map.put("fail", fail);
+		return map;
+	}
+
+	// 출제 · 오답 경향 - 우리 학교 · 고른 과목의 승인된 족보만 (학년 · 시험은 선택)
+	// exam: "2-FINAL" 처럼 "학기-종류" (족보 목록 필터와 같은 모양), null이면 전체 시험
+	@Override
+	public Map<String, Object> trend(Long memberId, String subjectCode, Integer grade, String exam) throws Exception {
+		Member member = memberRepository.findById(memberId)
+				.orElseThrow(() -> new Exception("회원 정보가 없어요"));
+		if(member.getSchool() == null) throw new Exception("내 학교를 먼저 등록해 주세요");
+		Subject subject = subjectRepository.findById(subjectCode)
+				.orElseThrow(() -> new Exception("없는 과목이에요"));
+
+		// 시험 고름 - "2-FINAL" → 2학기 · FINAL
+		Integer semester = null;
+		String examType = null;
+		if(exam != null && exam.contains("-")) {
+			String[] p = exam.split("-");
+			semester = Integer.valueOf(p[0]);
+			examType = p[1];
+		}
+
+		Long schoolId = member.getSchool().getSchoolId();
+		List<JokboItem> allItems = jokboQueryRepository.findTrendItems(schoolId, subject, grade, semester, examType);
+		// 오답률은 채점된 답만 (쿼리에서 거름)
+		List<JokboAnswer> answers = jokboQueryRepository.findTrendAnswers(schoolId, subject, grade, semester, examType);
+
+		// 같은 시험을 여러 명이 올리면 문항 겹쳐서 비율 부풀려짐
+		// → 단원 · 유형 · 주제 · 문항 수는 시험마다 문항이 제일 많은 족보 하나만
+		Map<Long, List<JokboItem>> byjokbo = allItems
+				.stream()
+				.collect(Collectors.groupingBy(i -> i.getJokbo().getJokboId()));
+		Map<String, Long> bestJokbo = new HashMap<>();
+		for(Map.Entry<Long, List<JokboItem>> e : byjokbo.entrySet()) {
+			String key = examKey(e.getValue().get(0).getJokbo());
+			Long best = bestJokbo.get(key);
+			if(best == null || byjokbo.get(best).size() < e.getValue().size()) bestJokbo.put(key, e.getKey());
+		}
+		List<JokboItem> items = bestJokbo.values()
+				.stream()
+				.flatMap(id -> byjokbo.get(id).stream())
+				.collect(Collectors.toList());
+
+		// 시험 순서 - 오래된 것부터 (그래프 · 표가 왼쪽 → 오른쪽으로 시간 순)
+		List<Jokbo> examJokbos = bestJokbo.values()
+				.stream()
+				.map(id -> byjokbo.get(id).get(0).getJokbo())
+				.sorted(Comparator.comparing(Jokbo::getYear)
+						.thenComparing(Jokbo::getSemester)
+						.thenComparing(j -> "FINAL".equals(j.getExamType()) ? 1 : 0)
+						.thenComparing(Jokbo::getGrade))
+				.collect(Collectors.toList());
+
+		// 같은 뜻 이름 묶기 - 단원 · 유형 (분석은 AI가 자유롭게 이름을 붙여서 갈라질 수 있음)
+		String subjectName = allItems.isEmpty() ? subjectCode : allItems.get(0).getJokbo().getSubject();
+		Map<String, String> unitGroup = groupNames(subjectName, "단원",
+				items.stream().map(JokboItem::getUnitName).collect(Collectors.toList()));
+		List<String> kindNames = new ArrayList<>();
+		items.forEach(i -> kindNames.add(i.getItemKind()));
+		answers.forEach(a -> kindNames.add(a.getItem().getItemKind()));
+		Map<String, String> kindGroup = groupNames(subjectName, "유형", kindNames);
+
+		// ===== 출제 경향 =====
+
+		// 1. 시험별 문항 수 (오래된 것부터)
+		List<Map<String, Object>> exams = examJokbos.stream().map(j -> {
+			List<JokboItem> list = byjokbo.get(j.getJokboId());
+			long essay = list.stream().filter(i -> "ESSAY".equals(i.getItemType())).count();
+			Map<String, Object> m = new HashMap<>();
+			m.put("jokboId", j.getJokboId());
+			m.put("label", examLabel(j));     // 2026년 1학년 1학기 중간고사
+			m.put("short", examShort(j));     // 2026 1학기 중간 - 표 · 그래프 머리용
+			m.put("total", list.size());
+			m.put("choice", list.size() - essay);
+			m.put("essay", essay);
+			return m;
+		}).collect(Collectors.toList());
+
+		// 2. 단원별 출제 비율 + 시험마다 몇 문제 (그래프 · 표)
+		List<String> unitNames = items.stream()
+				.map(JokboItem::getUnitName).filter(Objects::nonNull)
+				.map(n -> unitGroup.getOrDefault(n, n))
+				.collect(Collectors.toList());
+		List<Map<String, Object>> units = countList(unitNames, 0);
+		for(Map<String, Object> u : units) {
+			String name = (String) u.get("name");
+			u.put("rate", Math.round(((Long) u.get("count")) * 100.0 / unitNames.size()));
+			// exams 순서대로 그 시험에 이 단원이 몇 문제였는지
+			u.put("counts", examJokbos.stream()
+					.map(j -> byjokbo.get(j.getJokboId()).stream()
+							.filter(i -> i.getUnitName() != null && name.equals(unitGroup.getOrDefault(i.getUnitName(), i.getUnitName())))
+							.count())
+					.collect(Collectors.toList()));
+		}
+
+		// 3. 자주 나오는 유형 (상위 6개 + 비율)
+		List<String> kindList = items.stream().map(JokboItem::getItemKind).filter(Objects::nonNull)
+				.map(n -> kindGroup.getOrDefault(n, n)).collect(Collectors.toList());
+		List<Map<String, Object>> kinds = countList(kindList, 6);
+		for(Map<String, Object> k : kinds) k.put("rate", Math.round(((Long) k.get("count")) * 100.0 / kindList.size()));
+
+		// 4. 서술형 단골 주제 (상위 6개 + 비율 + 나온 시험) - 같은 개념은 AI로 묶어서 셈
+		List<JokboItem> essayItems = items.stream()
+				.filter(i -> "ESSAY".equals(i.getItemType()) && i.getEssayTopic() != null)
+				.collect(Collectors.toList());
+		Map<String, String> topicGroup = groupNames(subjectName, "서술형 주제",
+				essayItems.stream().map(JokboItem::getEssayTopic).collect(Collectors.toList()));
+		Map<String, List<JokboItem>> byTopic = essayItems.stream()
+				.collect(Collectors.groupingBy(i -> topicGroup.getOrDefault(i.getEssayTopic(), i.getEssayTopic())));
+		List<Map<String, Object>> topics = byTopic.entrySet().stream().map(e -> {
+			Map<String, Object> m = new HashMap<>();
+			m.put("name", e.getKey());
+			m.put("count", e.getValue().size());
+			m.put("rate", Math.round(e.getValue().size() * 100.0 / essayItems.size()));
+			m.put("exams", e.getValue().stream().map(i -> examLabel(i.getJokbo())).distinct().collect(Collectors.toList()));
+			return m;
+		}).sorted(Comparator.comparing((Map<String, Object> m) -> (Integer) m.get("count")).reversed())
+		  .limit(6).collect(Collectors.toList());
+
+		// 5. 위쪽 요약 칸
+		long essayTotal = items.stream().filter(i -> "ESSAY".equals(i.getItemType())).count();
+		// 난이도 높은 문항 번호 - 번호별 평균 난이도가 전체 평균보다 높은 번호 중 높은 순 2개 (숫자 번호만)
+		//   AI가 난이도를 짜게 줘서 3.5 같은 고정 기준은 못 넘을 때가 많음 → 이 시험들 안에서 상대적으로 고름
+		List<JokboItem> leveled = items.stream()
+				.filter(i -> i.getDifficulty() != null && i.getItemNo().matches("\\d+"))
+				.collect(Collectors.toList());
+		double avgAll = leveled.stream().mapToInt(JokboItem::getDifficulty).average().orElse(0);
+		Map<String, Double> avgByNo = leveled.stream()
+				.collect(Collectors.groupingBy(JokboItem::getItemNo, Collectors.averagingInt(JokboItem::getDifficulty)));
+		List<String> hardNos = avgByNo.entrySet().stream()
+				.filter(e -> e.getValue() > avgAll)                                // 평균보다 어려운 번호만
+				.sorted(Map.Entry.<String, Double>comparingByValue().reversed())   // 어려운 순
+				.limit(2)
+				.map(Map.Entry::getKey)
+				.sorted(Comparator.comparing(Integer::valueOf))                    // 화면엔 번호 순 (9 · 12번)
+				.collect(Collectors.toList());
+
+		Map<String, Object> summary = new HashMap<>();
+		summary.put("examCount", examJokbos.size());
+		summary.put("pageCount", examJokbos.stream().mapToInt(j -> pageCount(j.getFileName())).sum());
+		summary.put("choiceRate", items.isEmpty() ? 0 : Math.round((items.size() - essayTotal) * 100.0 / items.size()));
+		summary.put("essayMin", exams.stream().mapToLong(m -> (Long) m.get("essay")).min().orElse(0));
+		summary.put("essayMax", exams.stream().mapToLong(m -> (Long) m.get("essay")).max().orElse(0));
+		summary.put("topUnit", units.isEmpty() ? null : units.get(0).get("name"));
+		summary.put("topUnitRate", units.isEmpty() ? null : units.get(0).get("rate"));
+		summary.put("hardNos", hardNos);
+
+		// ===== 오답 경향 =====
+
+		// 6. 취약 유형 - 유형별 오답률 + 가장 흔한 틀린 이유
+		//    답이 1개뿐인 유형은 1명만 틀려도 100%라서 빼고 (2개 이상인 게 하나도 없으면 다 씀)
+		Map<String, List<JokboAnswer>> byKind = answers.stream()
+				.filter(a -> a.getItem().getItemKind() != null)
+				.collect(Collectors.groupingBy(a -> kindGroup.getOrDefault(a.getItem().getItemKind(), a.getItem().getItemKind())));
+		List<Map<String, Object>> weakAll = byKind.entrySet().stream().map(e -> {
+			long wrong = e.getValue().stream().filter(a -> Boolean.FALSE.equals(a.getIsCorrect())).count();
+			Map<String, Object> m = new HashMap<>();
+			m.put("name", e.getKey());
+			m.put("total", e.getValue().size());
+			m.put("wrong", wrong);
+			m.put("rate", Math.round(wrong * 100.0 / e.getValue().size()));
+			m.put("why", topDetail(e.getValue()));
+			return m;
+		}).filter(m -> (Long) m.get("rate") > 0)
+		  .collect(Collectors.toList());
+		List<Map<String, Object>> weakEnough = weakAll.stream()
+				.filter(m -> (Integer) m.get("total") >= 2)
+				.collect(Collectors.toList());
+		List<Map<String, Object>> weak = (weakEnough.isEmpty() ? weakAll : weakEnough).stream()
+				.sorted(Comparator.comparing((Map<String, Object> m) -> (Long) m.get("rate"))
+						.thenComparing(m -> (Integer) m.get("total")).reversed())   // 오답률 같으면 답 많은 쪽 먼저
+				.limit(5).collect(Collectors.toList());
+
+		// 7. 오답률 높은 문항 - 시험 · 번호별, 가장 많이 고른 오답 · 그 비율 · 구체적 틀린 이유
+		//    틀린 사람 수 많은 순 → 같으면 오답률 순 (1명 중 1명 = 100%가 위로 오지 않게)
+		Map<String, List<JokboAnswer>> byItem = answers.stream()
+				.collect(Collectors.groupingBy(a -> examKey(a.getJokbo()) + "|" + a.getItem().getItemNo()));
+		List<Map<String, Object>> wrongItems = byItem.values().stream().map(list -> {
+			JokboAnswer first = list.get(0);
+			long wrong = list.stream().filter(a -> Boolean.FALSE.equals(a.getIsCorrect())).count();
+			List<Map<String, Object>> picks = countList(list.stream()
+					.filter(a -> Boolean.FALSE.equals(a.getIsCorrect()) && a.getPick() != null)
+					.map(JokboAnswer::getPick).collect(Collectors.toList()), 1);
+			Map<String, Object> m = new HashMap<>();
+			m.put("exam", examShort(first.getJokbo()));
+			m.put("no", first.getItem().getItemNo());
+			m.put("type", first.getItem().getItemType());
+			m.put("kind", first.getItem().getItemKind() == null ? null
+					: kindGroup.getOrDefault(first.getItem().getItemKind(), first.getItem().getItemKind()));
+			m.put("total", list.size());
+			m.put("wrong", wrong);
+			m.put("rate", Math.round(wrong * 100.0 / list.size()));
+			m.put("topPick", picks.isEmpty() ? null : picks.get(0).get("name"));
+			m.put("topPickRate", picks.isEmpty() ? null : Math.round(((Long) picks.get(0).get("count")) * 100.0 / list.size()));
+			m.put("why", topDetail(list));
+			return m;
+		}).filter(m -> (Long) m.get("wrong") > 0)
+		  .sorted(Comparator.comparing((Map<String, Object> m) -> (Long) m.get("wrong"))
+				  .thenComparing(m -> (Long) m.get("rate")).reversed())
+		  .limit(5).collect(Collectors.toList());
+
+		// 8. 자주 하는 실수 - 원인별 횟수 + 그 실수가 많이 나온 유형 2개
+		Map<String, List<JokboAnswer>> byMistake = answers.stream()
+				.filter(a -> a.getMistake() != null)
+				.collect(Collectors.groupingBy(JokboAnswer::getMistake));
+		List<Map<String, Object>> mistakes = byMistake.entrySet().stream().map(e -> {
+			Map<String, Object> m = new HashMap<>();
+			m.put("name", e.getKey());
+			m.put("count", e.getValue().size());
+			m.put("kinds", countList(e.getValue().stream()
+					.map(a -> a.getItem().getItemKind()).filter(Objects::nonNull)
+					.map(n -> kindGroup.getOrDefault(n, n)).collect(Collectors.toList()), 2)
+					.stream().map(k -> k.get("name")).collect(Collectors.toList()));	
+			// 이 실수로 틀린 문항들에서 AI가 쓴 구체적인 고치는 법 (최대 2개)
+			m.put("fixes", countList(e.getValue().stream()
+					.map(JokboAnswer::getMistakeFix).filter(Objects::nonNull)
+					.collect(Collectors.toList()), 2)
+					.stream().map(f -> f.get("name")).collect(Collectors.toList()));
+			return m;
+		}).sorted(Comparator.comparing((Map<String, Object> m) -> (Integer) m.get("count")).reversed())
+		  .limit(3).collect(Collectors.toList());
+
+		// 오답 경향 요약 - 채점된 답이 있는 시험지 수 · 올린 학생 수
+		Map<String, Object> wrongSummary = new HashMap<>();
+		wrongSummary.put("paperCount", answers.stream().map(a -> a.getJokbo().getJokboId()).distinct().count());
+		wrongSummary.put("studentCount", answers.stream()
+				.map(a -> a.getJokbo().getMember() == null ? null : a.getJokbo().getMember().getMemberId())
+				.filter(Objects::nonNull).distinct().count());
+		wrongSummary.put("answerCount", answers.size());
+
+		Map<String, Object> map = new HashMap<>();
+		map.put("schoolName", member.getSchool().getName());
+		map.put("summary", summary);
+		map.put("exams", exams);
+		map.put("units", units);
+		map.put("kinds", kinds);
+		map.put("topics", topics);
+		map.put("wrongSummary", wrongSummary);
+		map.put("weak", weak);
+		map.put("wrongItems", wrongItems);
+		map.put("mistakes", mistakes);
+		return map;
+	}
+
+	// 답 묶음에서 가장 많은 오답 원인 (없으면 null)
+	private String topMistake(List<JokboAnswer> list) {
+		List<Map<String, Object>> top = countList(list.stream()
+				.filter(a -> Boolean.FALSE.equals(a.getIsCorrect()) && a.getMistake() != null)
+				.map(JokboAnswer::getMistake).collect(Collectors.toList()), 1);
+		return top.isEmpty() ? null : (String) top.get(0).get("name");
+	}
+
+	// 가장 흔한 구체적인 틀린 이유 - 없으면 분류 이름(계산 실수 등)으로
+	private String topDetail(List<JokboAnswer> list) {
+		List<Map<String, Object>> top = countList(list.stream()
+				.filter(a -> Boolean.FALSE.equals(a.getIsCorrect()) && a.getMistakeDetail() != null)
+				.map(JokboAnswer::getMistakeDetail).collect(Collectors.toList()), 1);
+		return top.isEmpty() ? topMistake(list) : (String) top.get(0).get("name");
+	}
+	
+	// 짧은 시험 이름 - 예: 2026 1학기 중간 (표 · 그래프 머리용)
+	private String examShort(Jokbo jokbo) {
+		return jokbo.getYear() + " " + jokbo.getSemester() + "학기 "
+				+ ("MIDTERM".equals(jokbo.getExamType()) ? "중간" : "기말");
+	}
+
+	// 같은 시험 묶는 키 - 연도, 학기, 시험, 학년
+	private String examKey(Jokbo jokbo) {
+		return jokbo.getYear() + "-" + jokbo.getSemester()
+			+ "-" + jokbo.getExamType() + "-" + jokbo.getGrade();
+	}
+	
+	// 화면용 시험 이름 - 예: 2026년 1학년 1학기 중간고사
+	private String examLabel(Jokbo jokbo) {
+		return jokbo.getYear() + "년 " + jokbo.getGrade() + "학년 " + jokbo.getSemester()
+			+ "학기 " + EXAM_LABEL.getOrDefault(jokbo.getExamType(), jokbo.getExamType());
+	}
+	
+	// 이름 목록 → [{name, count}] 많은 순 (limit 0이면 전부)
+	private List<Map<String, Object>> countList(List<String> names, Integer limit) {
+		return names.stream()
+					.collect(Collectors.groupingBy(n -> n, Collectors.counting()))
+					.entrySet().stream()
+					.sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+					.limit(limit > 0 ? limit : Long.MAX_VALUE)
+					.map(e -> {
+						Map<String, Object> map = new HashMap<>();
+						map.put("name", e.getKey());
+						map.put("count", e.getValue());
+						return map;
+					}).collect(Collectors.toList());
+	}
+
+	// 족보 답지 이미지 - 실제 정답만 (학생 답 X), 산 사람 · 올린 사람만
+	@Override
+	public byte[] answerImage(Long memberId, Long jokboId) throws Exception {
+		Jokbo jokbo = canView(memberId, jokboId);
+
+		// 정답표 제목 - PDF와 같게
+		String title = (jokbo.getSchool() == null ? "" : jokbo.getSchool().getName() + " · ")
+				+ examLabel(jokbo) + " · " + jokbo.getSubject();
+
+		// 문항 - 번호 · 유형 · 실제 정답 (번호 순서는 Python이 맞춤)
+		List<Map<String, Object>> itemList = jokboItemRepository.findByJokbo_JokboIdOrderByItemIdAsc(jokboId)
+				.stream()
+				.map(item -> {
+					Map<String, Object> m = new HashMap<>();
+					m.put("no", item.getItemNo());
+					m.put("type", item.getItemType());
+					m.put("answer", item.getAnswer());
+					return m;
+				}).collect(Collectors.toList());
+
+		Map<String, Object> body = new HashMap<>();
+		body.put("title", title);
+		body.put("items", itemList);
+		try {
+			return new RestTemplate().postForObject("http://localhost:8001/jokbo/answer-image", body, byte[].class);
+		} catch(HttpClientErrorException.NotFound e) {
+			throw new Exception("답지가 없는 족보예요");      // 정답이 하나도 없을 때
+		} catch(Exception e) {
+			e.printStackTrace();
+			throw new Exception("답지를 불러오지 못했어요");
+		}
+	}
+	
+	// 같은 뜻 이름 묶기 - {원래 이름: 대표 이름}
+	// kind: "단원" / "유형", 목록이 전과 같으면 저장해 둔 결과, AI가 실패하면 원래 이름 그대로
+	@SuppressWarnings("unchecked")
+	private Map<String, String> groupNames(String subject, String kind, Collection<String> names) {
+		List<String> sorted = names.stream().filter(Objects::nonNull).distinct().sorted().collect(Collectors.toList());
+		String key = subject + "|" + kind + "|" + String.join("\u0001", sorted);
+		Map<String, String> cached = groupCache.get(key);
+		if(cached != null) return cached;
+
+		Map<String, String> groups = new HashMap<>();
+		for(String n : sorted) groups.put(n, n);   // 기본값 - 자기 자신
+		if(sorted.size() <= 1) return groups;        // 하나뿐이면 묶을 게 없음
+
+		try {
+			Map<String, Object> body = new HashMap<>();
+			body.put("subject", subject);
+			body.put("kind", kind);
+			body.put("names", sorted);
+			Map<String, Object> res = new RestTemplate().postForObject("http://localhost:8001/jokbo/group-names", body, Map.class);
+			if(res != null && res.get("groups") instanceof Map) {
+				for(Map.Entry<String, Object> e : ((Map<String, Object>) res.get("groups")).entrySet()) {
+					if(e.getValue() != null) groups.put(e.getKey(), String.valueOf(e.getValue()));
+				}
+			}
+		} catch(Exception e) {
+			e.printStackTrace();
+			return groups;   // 실패는 저장 안 함 - 다음에 다시 시도
+		}
+		groupCache.put(key, groups);
+		return groups;
 	}
 }

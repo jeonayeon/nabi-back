@@ -83,6 +83,11 @@ public class Study {
 	@Column(name = "checked", nullable = false, columnDefinition = "BOOLEAN")
 	private Boolean checked;
 
+	// 문제풀이(풀이를 올려 채점)가 있는 할 일인지. AI 제안(SUGGEST)은 앱 안에서 풀어서 false다
+	@ColumnDefault("false")
+	@Column(name = "has_problem", nullable = false, columnDefinition = "BOOLEAN")
+	private Boolean hasProblem;
+
 	@Column(name = "checked_at")
 	private LocalDateTime checkedAt;
 
@@ -103,6 +108,7 @@ public class Study {
 	public void prePersist() {
 		if (isActive == null) isActive = true;
 		if (checked == null) checked = false;
+		if (hasProblem == null) hasProblem = false;
 	}
 
 	public StudyDto toDto() {
@@ -121,6 +127,7 @@ public class Study {
 				.steps(steps)
 				.memo(memo)
 				.checked(checked)
+				.hasProblem(hasProblem)
 				.checkedAt(checkedAt)
 				.sourceSuggestId(sourceSuggest == null ? null : sourceSuggest.getSuggestId())
 				.createdAt(createdAt)
