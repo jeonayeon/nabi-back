@@ -56,5 +56,19 @@ public class AdminInquiryController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+	
+	
+	// 3.
+	@PostMapping("/admin/inquiryAnswer")
+	public ResponseEntity<Long> inquiryAnswer(@RequestParam(name="inquiryId") Long inquiryId,
+											  @RequestParam(name="answer") String answer) {
+		
+		try {
+			return ResponseEntity.ok(adminInquiryService.inquiryAnswer(inquiryId, answer));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
 }
 	

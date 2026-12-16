@@ -45,7 +45,7 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 	
 	
 	
-	// 2. ""로 시작하는 요청만 이 필터를 거치도록 설정 (나머지 요청은 그냥 통과)
+	// 2. ""로 시작하는 요청만 빼고 이 필터를 거치도록 설정 (해당 요청들은 그냥 통과)
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
 		
