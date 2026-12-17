@@ -20,11 +20,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.entity.AdmissionResult;
 import com.nabi.entity.Consult;
 import com.nabi.entity.ConsultMessage;
 import com.nabi.entity.ConsultSummary;
+import com.nabi.entity.Goal;
 import com.nabi.entity.Member;
 import com.nabi.entity.MockScore;
 import com.nabi.entity.MockScoreArea;
@@ -34,6 +36,7 @@ import com.nabi.repository.AdmissionResultRepository;
 import com.nabi.repository.ConsultMessageRepository;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.ConsultSummaryRepository;
+import com.nabi.repository.GoalRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.MockScoreAreaRepository;
 import com.nabi.repository.MockScoreRepository;
@@ -71,6 +74,8 @@ public class RoadmapServiceImpl implements RoadmapService {
 	private MockScoreAreaRepository mockScoreAreaRepository;
 	@Autowired
 	private MemberRepository memberRepository;
+	@Autowired
+	private GoalRepository goalRepository;
 	@Autowired
 	private ObjectMapper objectMapper;
 	@Autowired
@@ -271,6 +276,23 @@ public class RoadmapServiceImpl implements RoadmapService {
 			for(Object o : objectMapper.readValue(s.getUnivVerdict(), List.class)) {
 				targets.add(new HashMap<>((Map<String, Object>) o));
 			}
+		}
+		
+		// 2-1. 마이페이지 목표 학교만 남김 - 상담에서 같이 이야기한 다른 학교는 뺌
+		//      목표를 아직 안 정했으면 상담 학교 그대로
+		List<Map<String, String>> goals = goalUnivs(memberId);
+		if(!goals.isEmpty()) {
+			List<Map<String, Object>> onlyGoal = new ArrayList<>();
+			for(Map<String, Object> t : targets) {
+				for(Map<String, String> g : goals) {
+					if(same(g.get("univ"), t.get("univ")) && same(g.get("major"), t.get("major"))) {
+						onlyGoal.add(t);
+						break;
+					}
+				}
+			}
+			if(onlyGoal.isEmpty()) throw new Exception("고른 상담에 목표 학교가 없어요 · 마이페이지 › 목표에서 학교를 확인해 주세요");
+			targets = onlyGoal;
 		}
 		
 		// 3. 학교마다 목표 점수
@@ -614,6 +636,13 @@ public class RoadmapServiceImpl implements RoadmapService {
 	}
 	
 	// 공백 빼고 같은 글자인지 ("건국대학교" = "건국 대학교")
+	// 내 목표 학교 - goal.univ JSON: [{"univ":"건국대학교","major":"컴퓨터공학부"}, ...]
+	private List<Map<String, String>> goalUnivs(Long memberId) throws Exception {
+		Optional<Goal> goal = goalRepository.findById(memberId);
+		if(!goal.isPresent() || goal.get().getUniv() == null) return new ArrayList<>();
+		return objectMapper.readValue(goal.get().getUniv(), new TypeReference<List<Map<String, String>>>() {});
+	}
+	
 	private boolean same(Object a, Object b) {
 		if(a == null || b == null) return false;
 		return a.toString().replace(" ", "").equals(b.toString().replace(" ", ""));

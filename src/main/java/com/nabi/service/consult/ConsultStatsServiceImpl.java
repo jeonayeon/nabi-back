@@ -326,7 +326,9 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 			row.put("isTarget", isGoal(goals, univ, major));
 		}
 
-		// 5. 합격 많은 순 → 지원 많은 순, 10개까지
+		// 5. 지원 5명 미만 학과는 뺌 (표본이 적어서 합격률이 100% · 0%로 튐)
+		//    → 합격 많은 순 → 지원 많은 순, 10개까지
+		rows.removeIf(row -> (int) row.get("apply") < MIN_SAMPLE);
 		rows.sort((a, b) -> {
 			int c = Integer.compare((int) b.get("pass"), (int) a.get("pass"));
 			return c != 0 ? c : Integer.compare((int) b.get("apply"), (int) a.get("apply"));
