@@ -96,7 +96,7 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		// RestTemplate을 사용해 파이썬 서버에 POST 요청
 		// pyBody : 파이썬으로 전달할 학생 자료
 		// Map.class : 파이썬 응답을 Map 형태로 받는다는 의미
-		Map<String, Object> py = aiLogService.post(memberId, "CONSULT_REPORT", gradeAiURL + "/consult/report", pyBody);
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/report", pyBody);
 		if(py == null || py.get("error") != null || py.get("answer") == null) {
 			throw new Exception("상담 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}
@@ -263,7 +263,7 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("question", question.trim());
 		
 		// 6. 파이썬 호출
-		Map<String, Object> py = aiLogService.post(memberId, "CONSULT_CHAT", gradeAiURL + "/consult/chat/" + consultId, pyBody);
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/chat/" + consultId, pyBody);
 		if(py == null || py.get("error") != null || py.get("answer") == null) {
 			throw new Exception("채팅 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}		
@@ -409,7 +409,7 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("history", history);
 		
 		// 4. 파이썬 호출 - 요약
-		Map<String, Object> py = aiLogService.post(memberId, "CONSULT_SUMMARY", gradeAiURL + "/consult/summary/" + consultId, pyBody);
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/summary/" + consultId, pyBody);
 		
 		if(py == null || py.get("error") != null || py.get("univVerdict") == null) {
 			throw new Exception("요약 실패 " + (py == null ? "응답 없음" : py.get("error")));

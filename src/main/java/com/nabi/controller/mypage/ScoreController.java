@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,10 +19,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-import org.springframework.http.HttpHeaders;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.dto.MockScoreAreaDto;
 import com.nabi.dto.MockScoreDto;
@@ -101,7 +100,7 @@ public class ScoreController {
 			
 			// 3. 파이썬 호출 → 결과 JSON 그대로 돌려주기 (사용량은 ai_call_log에 기록)
 			Map<String, Object> result = aiLogService.post(
-					principal.getMember().getMemberId(), "SCORE_PARSE",
+					principal.getMember().getMemberId(), "AI_RECOGNITION", // 성적 파일 인식
 					gradeAiURL + "/grade/parse",
 					new HttpEntity<>(body, headers));
 					

@@ -78,7 +78,7 @@ public class RecordController {
 			// 3. 파이썬 호출 → {"items": [...]} 또는 {"error": "..."}
 			RestTemplate restTemplate = new RestTemplate();
 			Map<String, Object> result = aiLogService.post(
-					principal.getMember().getMemberId(), "RECORD_PARSE",
+					principal.getMember().getMemberId(), "AI_RECOGNITION", // 학생부 PDF 인식
 					gradeAiURL + "/record/parse",
 					new HttpEntity<>(body, headers));
 			

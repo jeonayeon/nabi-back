@@ -430,7 +430,7 @@ public class RoadmapServiceImpl implements RoadmapService {
 		pyBody.put("focusTarget", targets.get(focusIdx)); // 이 학교 기준으로 할 일을 씀
 		pyBody.put("summaries", summaries);
 		
-		Map<String, Object> py = aiLogService.post(memberId, "ROADMAP",
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION",
 				gradeAiURL + "/consult/roadmap", pyBody);
 		if(py == null || py.get("error") != null || py.get("semesters") == null) {
 			throw new Exception("로드맵 생성 실패 " + (py == null ? "응답 없음" : py.get("error")));
