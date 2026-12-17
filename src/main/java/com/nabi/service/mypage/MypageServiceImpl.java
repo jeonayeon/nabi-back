@@ -1,6 +1,7 @@
 package com.nabi.service.mypage;
 
 import java.io.File;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.dto.InquiryDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.SchoolDto;
 import com.nabi.dto.mypage.MyPageInfoDto;
 import com.nabi.entity.Inquiry;
@@ -22,6 +24,7 @@ import com.nabi.entity.School;
 import com.nabi.repository.InquiryRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.SchoolRepository;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.PageInfo;
 
 @Service
@@ -34,6 +37,8 @@ public class MypageServiceImpl implements MypageService {
 	private SchoolRepository schoolRepository;
 	@Autowired
 	private InquiryRepository inquiryRepository;
+	@Autowired
+	private MemberService memberService;
 	
 	@Value("${pupload}")
 	private String pupload;
@@ -116,6 +121,27 @@ public class MypageServiceImpl implements MypageService {
 		}
 		Inquiry inquiry = inquiryDto.toEntity(); // dto db에 저장하려고 entity로 변환
 		inquiryRepository.save(inquiry);
+		
+		// 문의 알림
+		String writer = memberRepository.findById(inquiryDto.getMemberId())
+				.map(Member::getName).orElse("학생");
+		String body = inquiryDto.getContent() == null ? "" : inquiryDto.getContent();
+		if(body.length() > 100) body = body.substring(0, 100) + "...";
+		
+		for(Member admin : memberRepository.findByRole("ADMIN")) {
+			try {
+				NotificationDto notiDto = new NotificationDto();
+				notiDto.setMemberId(admin.getMemberId());
+				notiDto.setTitle("[문의] 새로운 문의 '" + inquiryDto.getTitle() + "' 등록");
+				notiDto.setContent(writer + " 학생이 문의를 남겼어요: " + body);
+				notiDto.setCategory("INQUIRY");
+				notiDto.setSentAt(LocalDateTime.now());
+				notiDto.setLinkUrl("/admin/inquiries/list"); // 관리자 족보 검토 화면
+				memberService.firebaseSendMessage(notiDto);
+			} catch(Exception e) {
+				e.printStackTrace();
+			}
+		}
 		
 		return inquiry.getInquiryId();
 	}

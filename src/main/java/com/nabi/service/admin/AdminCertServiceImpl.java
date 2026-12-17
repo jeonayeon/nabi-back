@@ -12,10 +12,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.AdmissionResultDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.entity.AdmissionResult;
 import com.nabi.entity.Member;
 import com.nabi.repository.AdmissionResultRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.PageInfo;
 
 
@@ -28,6 +30,9 @@ public class AdminCertServiceImpl implements AdminCertService {
 	
 	@Autowired
 	private MemberRepository memberRepository;
+	
+	@Autowired
+	private MemberService memberService;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -69,9 +74,9 @@ public class AdminCertServiceImpl implements AdminCertService {
 	public Long certApprove(Long proofId) throws Exception {
 		
 		// SecurityContextHolder에서 현재 로그인한 사용자 ID 가져오기
-		Long adminId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
+		String adminId = SecurityContextHolder.getContext().getAuthentication().getName();
 		
-		Member admin = memberRepository.findById(adminId).orElseThrow(() -> new Exception("관리자 정보를 찾을 수 없습니다"));
+		Member admin = memberRepository.findByLoginId(adminId).orElseThrow(() -> new Exception("관리자 정보를 찾을 수 없습니다"));
 		
 		AdmissionResult cert = admissionResultRepository.findById(proofId).orElseThrow(()->new Exception("존재하지 않는 합격건입니다."));
 		
@@ -81,6 +86,18 @@ public class AdminCertServiceImpl implements AdminCertService {
 		cert.setReviewedBy(admin);
 		admissionResultRepository.save(cert);
 		
+		
+		// 알림 전송
+	    NotificationDto notiDto = new NotificationDto();
+	    notiDto.setMemberId(cert.getMember().getMemberId());
+	    notiDto.setTitle("합격 인증 승인");
+	    notiDto.setContent("업로드하신 합격 인증이 승인되었습니다.");
+	    notiDto.setCategory("CERT");
+	    notiDto.setSentAt(LocalDateTime.now());
+	    notiDto.setLinkUrl("/cert?proofId=" + cert.getProofId());
+	    memberService.firebaseSendMessage(notiDto);
+	    
+	    
 		return cert.getProofId();
 	}
 
@@ -100,6 +117,18 @@ public class AdminCertServiceImpl implements AdminCertService {
 		cert.setReviewedBy(admin);
 		admissionResultRepository.save(cert);
 		
+		
+		// 알림 전송
+	    NotificationDto notiDto = new NotificationDto();
+	    notiDto.setMemberId(cert.getMember().getMemberId());
+	    notiDto.setTitle("합격 인증 반려");
+	    notiDto.setContent("업로드하신 합격 인증이 반려되었습니다. 사유: " + rejectReason);
+	    notiDto.setCategory("CERT");
+	    notiDto.setSentAt(LocalDateTime.now());
+	    notiDto.setLinkUrl("/cert?proofId=" + cert.getProofId());
+	    memberService.firebaseSendMessage(notiDto);
+	    
+	    
 		return cert.getProofId();
 	}
 

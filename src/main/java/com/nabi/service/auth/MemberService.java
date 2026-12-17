@@ -31,5 +31,6 @@ public interface MemberService {
 	void fcmNoticeConfirm(Long notiId) throws Exception;
 	Integer fcmNoticeCount(Long memberId) throws Exception;
 
-
+	// 5. 회원 탈퇴
+	void withdraw(Long memberId, String withdrawReason) throws Exception;
 }

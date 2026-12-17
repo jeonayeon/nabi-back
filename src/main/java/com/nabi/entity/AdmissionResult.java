@@ -132,6 +132,7 @@ public class AdmissionResult {
 				.admPeriod(admPeriod)
 				.track(track)
 				.enrolled(enrolled)
+				.memberName(member == null ? null : member.getName())
 				.build();
 	}
 }

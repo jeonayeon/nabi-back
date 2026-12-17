@@ -223,6 +223,22 @@ public class MemberController {
 	
 	
 	
+	// 5. 회원 탈퇴
+	@PostMapping("/withdraw")
+	public ResponseEntity<Void> withdraw(@AuthenticationPrincipal PrincipalDetails principalDetails,
+										 @RequestParam(name="withdrawReason") String withdrawReason) {
+		
+		try {
+			Member member = principalDetails.getMember();
+			memberService.withdraw(member.getMemberId(), withdrawReason);
+			
+			return ResponseEntity.ok().body(null);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
 	
 	
 }

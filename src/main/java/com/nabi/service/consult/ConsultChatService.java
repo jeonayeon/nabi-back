@@ -12,4 +12,6 @@ public interface ConsultChatService {
 	List<Map<String, Object>> getList(Long memberId, String type) throws Exception;
 	// 이어지는 대화 - 질문 저장 → ai 답변 → 저장
 	Map<String, Object> sendChat(Long memberId, Long consultId, String question) throws Exception;
+	// 상담 끝내기 - 전체 대화 요약, summary 저장, 끝난 시간 기록
+	Map<String, Object> endConsult(Long memberId, Long consultId) throws Exception;
 }

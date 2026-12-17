@@ -292,4 +292,18 @@ public class MemberServiceImpl implements MemberService {
 		
 		return notificationRepository.countByMemberMemberIdAndIsReadFalse(memberId);
 	}
+
+	
+	
+	// 5. 회원 탈퇴
+	@Override
+	public void withdraw(Long memberId, String withdrawReason) throws Exception {
+		
+		Member member = memberRepository.findById(memberId).orElseThrow(()->new Exception("존재하지 않은 회원입니다."));
+		member.setStatus("UNACTIVE");
+		member.setWithdrawReason(withdrawReason);
+		member.setWithdrawnAt(LocalDateTime.now());
+		
+		memberRepository.save(member);
+	}
 }

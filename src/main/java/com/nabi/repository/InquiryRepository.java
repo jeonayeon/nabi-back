@@ -1,5 +1,6 @@
 package com.nabi.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -14,4 +15,6 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
 	Page<Inquiry> findByMember_MemberIdAndStatusOrderByCreatedAtDesc(Long memberId, String status, Pageable pageable);
 	// 문의 상세
 	Optional<Inquiry> findByInquiryIdAndMember_MemberId(Long inquiryId, Long memberId);
+	
+	List<Inquiry> findTop3ByStatusOrderByCreatedAtDesc(String status);
 }

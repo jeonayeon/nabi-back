@@ -26,6 +26,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.dto.AdmissionResultDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.entity.AdmissionResult;
 import com.nabi.entity.Goal;
 import com.nabi.entity.Member;
@@ -34,6 +35,7 @@ import com.nabi.repository.AdmissionResultRepository;
 import com.nabi.repository.GoalRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.SchoolScoreRepository;
+import com.nabi.service.auth.MemberService;
 
 @Service
 @Transactional
@@ -49,7 +51,8 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 	private AdmissionResultRepository admissionResultRepository;
 	@Value("${dupload}")
 	private String dupload;
-	
+	@Autowired
+	private MemberService memberService;
 	
 	// 합격 결과 등록 - result[i] files[i]가 짝
 	@Override
@@ -96,6 +99,27 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 			}
 			proofIds.add(admisssion.getProofId());
 		}
+		
+		// 관리자 전원에게 "검토할 합격 결과 생김" 알림 - 실패해도 등록은 그대로
+		String firstUniv = results.get(0).getUnivName();
+		String more = results.size() > 1
+				? " 외 " + (results.size() - 1) + "곳" : "";
+		for(Member admin : memberRepository.findByRole("ADMIN")) {
+			try {
+				NotificationDto notiDto = new NotificationDto();
+				notiDto.setMemberId(admin.getMemberId());
+				notiDto.setTitle("[합격 결과 검토] 새로운 합격 결과 등록");
+				notiDto.setContent(member.getName() + " 학생이 "
+						+ firstUniv + more + "의 합격 결과를 올렸어요");
+				notiDto.setCategory("ADMISSION");
+				notiDto.setSentAt(LocalDateTime.now());
+				notiDto.setLinkUrl("/admin/certs/list");
+				memberService.firebaseSendMessage(notiDto);
+			} catch(Exception e) {
+				e.printStackTrace();
+			}
+		}
+		
 		return proofIds;
 	}
 	
@@ -142,19 +166,16 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 				.collect(Collectors.toList());
 	}
 	
-	// 합격 결과 캡처 파일 - 올린 본인만 볼 수 있음
+	// 합격 결과 캡처 파일
 	@Override
 	public File captureFile(Long memberId, Long proofId) throws Exception {
 		AdmissionResult result = admissionResultRepository.findById(proofId)
 				.orElseThrow(() -> new Exception("합격 결과가 없습니다"));
-		if(result.getMember() == null || !memberId.equals(result.getMember().getMemberId())) {
-			throw new Exception("내가 올린 결과만 볼 수 있습니다");
-		}
 		if(result.getCaptureFile() == null) {
 			throw new Exception("캡처 파일이 없습니다");
 		}
 		
-		File file = new File(dupload, result.getCaptureFile());
+		File file = new File(dupload, result.getCaptureFile());		
 		if(!file.exists()) throw new Exception("파일 없음");
 		
 		return file;

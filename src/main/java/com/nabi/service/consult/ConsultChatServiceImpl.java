@@ -1,5 +1,6 @@
 package com.nabi.service.consult;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -7,9 +8,9 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.dto.ConsultMessageDto;
@@ -20,6 +21,7 @@ import com.nabi.entity.School;
 import com.nabi.repository.ConsultMessageRepository;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.ConsultSummaryRepository;
+import com.nabi.service.aiLog.AiLogService;
 
 
 @Service
@@ -34,6 +36,10 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 	private ConsultSummaryRepository consultSummaryRepository;
 	@Autowired
 	private ObjectMapper objectMapper;
+	@Autowired
+	private AiLogService aiLogService;
+	@Value("${gradeAiURL}")
+	private String gradeAiURL;
 	
 	
 //	1. 로그인한 학생의 상담이 맞는지 확인
@@ -87,11 +93,10 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("question", question);		
 		
 		// 5. 파이썬 호출, 상담 요청 보내기
-		// RestTemplate을 사용해 파이썬 서버에 POST 요
+		// RestTemplate을 사용해 파이썬 서버에 POST 요청
 		// pyBody : 파이썬으로 전달할 학생 자료
 		// Map.class : 파이썬 응답을 Map 형태로 받는다는 의미
-		Map<String, Object> py = new RestTemplate()
-				.postForObject("http://localhost:8001/consult/report", pyBody, Map.class);
+		Map<String, Object> py = aiLogService.post(memberId, "CONSULT_REPORT", gradeAiURL + "/consult/report", pyBody);
 		if(py == null || py.get("error") != null || py.get("answer") == null) {
 			throw new Exception("상담 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}
@@ -173,6 +178,10 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		}
 		result.put("messages", messages);
 
+		// 8. 끝나면 끝난 시간 + 요약
+		result.put("endedAt", consult.getEndedAt());
+		result.put("summary", summaryMap(summary));
+		
 		return result;
 	}
 
@@ -254,8 +263,7 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("question", question.trim());
 		
 		// 6. 파이썬 호출
-		Map<String, Object> py = new RestTemplate()
-				.postForObject("http://localhost:8001/consult/chat/" + consultId, pyBody, Map.class);
+		Map<String, Object> py = aiLogService.post(memberId, "CONSULT_CHAT", gradeAiURL + "/consult/chat/" + consultId, pyBody);
 		if(py == null || py.get("error") != null || py.get("answer") == null) {
 			throw new Exception("채팅 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}		
@@ -359,5 +367,81 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		body.put("schoolName", school == null ? null : school.getName());		
 		return body;
 	}
+
+	
+	// 상담 끝내기
+	@Override
+	public Map<String, Object> endConsult(Long memberId, Long consultId) throws Exception {
+		// 1. 확인 - 내 상담, 안 끝남, 첫 답변 있음
+		Consult consult = consultRepository.findByConsultIdAndMember_MemberId(consultId, memberId)
+				.orElseThrow(() -> new Exception("상담 없음"));
+		
+		if(consult.getEndedAt() != null) throw new Exception("이미 끝난 상담");
+		
+		ConsultMessage message = consultMessageRepository.findFirstByConsult_ConsultIdAndRoleOrderByTurnNoAsc(consultId, "ASSISTANT")
+				.orElseThrow(() -> new Exception("첫 답변 준비 중"));
+		
+		// report 만들 때 성적 스냅샷만 넣어둔 줄 - 여기에 요약 채움
+		ConsultSummary summary = consultSummaryRepository.findById(consultId)
+				.orElseThrow(() -> new Exception("상담 스냅샷 없음"));
+		
+		// 2. 전체 대화 - 첫턴(첫 질문+첫답변) report로 따로 보냄, 그러니까 2턴부터 끝까지
+		List<ConsultMessage> all = consultMessageRepository.findByConsult_ConsultIdOrderByTurnNoAscMessageIdAsc(consultId);
+		List<Map<String, Object>> history = new ArrayList<>();
+		for(ConsultMessage h : all) {
+			if(h.getTurnNo() <= 1) continue;
+			Map<String, Object> one = new HashMap<>();
+			one.put("role", h.getRole());
+			one.put("content", h.getContent());
+			if(h.getTableData() != null) {
+				one.put("tables", objectMapper.readValue(h.getTableData(), List.class));
+			}
+			history.add(one);
+		}
+		
+		// 3. 파이썬에 보낼 거 - 자료, 첫 답변, 전체 대화
+		Map<String, Object> pyBody = studentBody(consult);
+		Map<String, Object> report = new HashMap<>();
+		report.put("answer", message.getContent());
+		report.put("tables", message.getTableData() == null ? new ArrayList<>()
+				: objectMapper.readValue(message.getTableData(), List.class));
+		pyBody.put("report", report);
+		pyBody.put("history", history);
+		
+		// 4. 파이썬 호출 - 요약
+		Map<String, Object> py = aiLogService.post(memberId, "CONSULT_SUMMARY", gradeAiURL + "/consult/summary/" + consultId, pyBody);
+		
+		if(py == null || py.get("error") != null || py.get("univVerdict") == null) {
+			throw new Exception("요약 실패 " + (py == null ? "응답 없음" : py.get("error")));
+		}
+		
+		// 5. 요약 저장 - JSON 칸이라 글자 · 배열 모두 JSON 글자로 바꿔서 넣음
+		summary.setScoreAnalysis(objectMapper.writeValueAsString(py.get("scoreAnalysis")));
+		summary.setUnivVerdict(objectMapper.writeValueAsString(py.get("univVerdict")));
+		summary.setEffortDirection(objectMapper.writeValueAsString(py.get("effortDirection")));
+		summary.setSeteukDirection(objectMapper.writeValueAsString(py.get("seteukDirection")));
+		summary.setTotalTurn(all.isEmpty() ? 1 : all.get(all.size() - 1).getTurnNo());
+		consult.setEndedAt(LocalDateTime.now());
+		// save없이 트랙잭션 끝날때 update
+		
+		// 6. 프론트로 - 끝난 시간 + 요약
+		Map<String, Object> result = new HashMap<>();
+		result.put("endedAt", consult.getEndedAt());
+		result.put("summary", summaryMap(summary));
+			
+		return result;
+	}
+	
+	// 요약 → 화면용 (JSON 글자 → 값), 아직 안 끝난 상담이면 null
+	private Map<String, Object> summaryMap(ConsultSummary s) throws Exception {
+		if(s.getUnivVerdict() == null) return null;
+		Map<String, Object> m = new HashMap<>();
+		m.put("scoreAnalysis", s.getScoreAnalysis() == null ? "" : objectMapper.readValue(s.getScoreAnalysis(), String.class));
+		m.put("univVerdict", objectMapper.readValue(s.getUnivVerdict(), List.class));
+		m.put("seteukDirection", s.getSeteukDirection() == null ? new ArrayList<>() : objectMapper.readValue(s.getSeteukDirection(), List.class));
+		m.put("effortDirection", s.getEffortDirection() == null ? new ArrayList<>() : objectMapper.readValue(s.getEffortDirection(), List.class));		
+		return m;
+	}
+	
 	
 }
