@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,15 +19,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-import org.springframework.http.HttpHeaders;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.dto.MockScoreAreaDto;
 import com.nabi.dto.MockScoreDto;
 import com.nabi.dto.SchoolScoreDto;
 import com.nabi.dto.SchoolScoreSubjectDto;
+import com.nabi.service.aiLog.AiLogService;
 import com.nabi.service.mypage.ScoreService;
 
 @RestController
@@ -36,6 +36,9 @@ public class ScoreController {
 	private ScoreService scoreService;
 	@Value("${gradeAiURL}")
 	private String gradeAiURL; // 파이썬 서버 주소
+	@Autowired
+	private AiLogService aiLogService; // LLM 부르고 ai_call_log 기록
+	
 	
 	// 내신 성적 등록
 	@PostMapping("/mypage/score/naesin/write")
@@ -72,6 +75,7 @@ public class ScoreController {
 	// 성적표 파일 인식
 	@PostMapping("/mypage/score/parse")
 	public ResponseEntity<Map<String, Object>> scoreParse(
+			@AuthenticationPrincipal PrincipalDetails principal,
 			@RequestParam("file") MultipartFile file,
 			@RequestParam(name="type", defaultValue = "NAESIN") String type) {
 		
@@ -94,12 +98,11 @@ public class ScoreController {
 			HttpHeaders headers = new HttpHeaders();
 			headers.setContentType(MediaType.MULTIPART_FORM_DATA);
 			
-			// 3. 파이썬 호출 → 결과 JSON 그대로 돌려주기
-			RestTemplate restTemplate = new RestTemplate();
-			Map<String, Object> result = restTemplate.postForObject(
+			// 3. 파이썬 호출 → 결과 JSON 그대로 돌려주기 (사용량은 ai_call_log에 기록)
+			Map<String, Object> result = aiLogService.post(
+					principal.getMember().getMemberId(), "AI_RECOGNITION", // 성적 파일 인식
 					gradeAiURL + "/grade/parse",
-					new HttpEntity<>(body, headers),
-					Map.class);
+					new HttpEntity<>(body, headers));
 					
 			return ResponseEntity.ok(result);		
 		} catch(Exception e) {

@@ -21,8 +21,12 @@ public interface JokboRepository extends JpaRepository<Jokbo, Long> {
 	// 내 작성 중 족보들 - 남은 것 정리용
 	List<Jokbo> findByMember_MemberIdAndStatus(Long memberId, String status);
 
+	// 자동 경향 분석 - 승인된 족보 전체
+	List<Jokbo> findByStatus(String status);
+
 	List<Jokbo> findTop3ByStatusOrderByCreatedAtDesc(String status);
-	
+
 	Long countByMember_MemberId(Long memberId);
 	Long countByMember_MemberIdAndCreatedAtAfter(Long memberId, LocalDateTime since);
+
 }

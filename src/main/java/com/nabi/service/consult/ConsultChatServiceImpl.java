@@ -8,9 +8,9 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.dto.ConsultMessageDto;
@@ -21,6 +21,7 @@ import com.nabi.entity.School;
 import com.nabi.repository.ConsultMessageRepository;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.ConsultSummaryRepository;
+import com.nabi.service.aiLog.AiLogService;
 
 
 @Service
@@ -35,6 +36,10 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 	private ConsultSummaryRepository consultSummaryRepository;
 	@Autowired
 	private ObjectMapper objectMapper;
+	@Autowired
+	private AiLogService aiLogService;
+	@Value("${gradeAiURL}")
+	private String gradeAiURL;
 	
 	
 //	1. 로그인한 학생의 상담이 맞는지 확인
@@ -91,8 +96,7 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		// RestTemplate을 사용해 파이썬 서버에 POST 요청
 		// pyBody : 파이썬으로 전달할 학생 자료
 		// Map.class : 파이썬 응답을 Map 형태로 받는다는 의미
-		Map<String, Object> py = new RestTemplate()
-				.postForObject("http://localhost:8001/consult/report", pyBody, Map.class);
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/report", pyBody);
 		if(py == null || py.get("error") != null || py.get("answer") == null) {
 			throw new Exception("상담 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}
@@ -259,8 +263,7 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("question", question.trim());
 		
 		// 6. 파이썬 호출
-		Map<String, Object> py = new RestTemplate()
-				.postForObject("http://localhost:8001/consult/chat/" + consultId, pyBody, Map.class);
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/chat/" + consultId, pyBody);
 		if(py == null || py.get("error") != null || py.get("answer") == null) {
 			throw new Exception("채팅 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}		
@@ -406,10 +409,8 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("history", history);
 		
 		// 4. 파이썬 호출 - 요약
-		Map<String, Object> py = new RestTemplate()
-				.postForObject("http://localhost:8001/consult/summary/" + consultId, pyBody, Map.class);
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/summary/" + consultId, pyBody);
 		
-		System.out.println("[요약 응답] " + py); // 디버깅용 - 확인 후 지우기
 		if(py == null || py.get("error") != null || py.get("univVerdict") == null) {
 			throw new Exception("요약 실패 " + (py == null ? "응답 없음" : py.get("error")));
 		}

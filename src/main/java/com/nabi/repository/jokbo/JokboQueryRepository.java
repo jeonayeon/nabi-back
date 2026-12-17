@@ -58,6 +58,9 @@ public class JokboQueryRepository {
         // 검색 조건을 담는 객체
         // 승인된 족보만 조회하도록 기본 조건 설정
 		BooleanExpression condition = jokbo.status.eq("APPROVED");
+
+		// 내가 올린 족보는 목록에서 뺌 - 남이 올린 것만 (내 건 "내가 올린 족보" 탭에서 봄)
+		condition = condition.and(jokbo.member.memberId.ne(member.getMemberId()));
 		
 		// 내 학교를 선택한 경우
 		if(mySchool) {
