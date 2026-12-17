@@ -10,9 +10,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.ReportDto;
 import com.nabi.entity.Report;
 import com.nabi.repository.ReportRepository;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.PageInfo;
 
 
@@ -22,6 +24,9 @@ public class AdminReportServiceImpl implements AdminReportService {
 
 	@Autowired
 	private ReportRepository reportRepository;
+	
+	@Autowired
+	private MemberService memberService;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -66,8 +71,17 @@ public class AdminReportServiceImpl implements AdminReportService {
 		report.setAnswer(answer);
 		report.setAnsweredAt(LocalDateTime.now());
 		report.setStatus("DONE");
-		
 		reportRepository.save(report);
+		
+		// 알림 전송
+		NotificationDto notiDto = new NotificationDto();
+		notiDto.setMemberId(report.getMember().getMemberId());
+		notiDto.setTitle("오류 신고 처리 완료");
+		notiDto.setContent("신고하신 오류가 처리되었습니다.");
+		notiDto.setCategory("REPORT");
+		notiDto.setSentAt(LocalDateTime.now());
+		notiDto.setLinkUrl("/mypage/report?reportId=" + report.getReportId());
+		memberService.firebaseSendMessage(notiDto);
 		
 		return report.getReportId();
 	}

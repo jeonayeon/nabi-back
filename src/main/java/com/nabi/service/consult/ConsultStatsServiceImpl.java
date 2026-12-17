@@ -175,7 +175,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 			throw new Exception("캡처 파일이 없습니다");
 		}
 		
-		File file = new File(dupload, result.getCaptureFile());
+		File file = new File(dupload, result.getCaptureFile());		
 		if(!file.exists()) throw new Exception("파일 없음");
 		
 		return file;

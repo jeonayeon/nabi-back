@@ -19,6 +19,10 @@ public interface JokboRepository extends JpaRepository<Jokbo, Long> {
 	Page<Jokbo> findByMember_MemberIdAndStatusNotOrderByCreatedAtDesc(Long memberId, String status, Pageable pageable);
 	// 내 작성 중 족보들 - 남은 것 정리용
 	List<Jokbo> findByMember_MemberIdAndStatus(Long memberId, String status);
+
 	// 자동 경향 분석 - 승인된 족보 전체
 	List<Jokbo> findByStatus(String status);
+
+	List<Jokbo> findTop3ByStatusOrderByCreatedAtDesc(String status);
+
 }

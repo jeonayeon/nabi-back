@@ -70,6 +70,14 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 		
 		//   3) 사용자 정보를 Body에 담아 보낸다 (단, 비밀번호는 꼭 제거)
 		Member member = principalDetails.getMember();
+		
+		//      이때, 탈퇴한 회원(status=="UNACTIVE")이면 토큰발급을 거부한다!
+		if ("UNACTIVE".equals(member.getStatus())) {
+		    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+		    response.getWriter().write("{\"error\":\"withdrawn\"}");
+		    return;
+		}
+		
 		member.setPasswordHash("");
 		
 		ObjectMapper objectMapper = new ObjectMapper();

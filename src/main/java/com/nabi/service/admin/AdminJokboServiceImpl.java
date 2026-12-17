@@ -99,7 +99,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		Member member = memberRepository.findById(jokbo.getMember().getMemberId()).orElseThrow(()->new Exception("존재하지 않는 회원입니다."));
 
 		
-		jokbo.setStatus("APPROVE");
+		jokbo.setStatus("APPROVED");
 		jokbo.setReviewedAt(LocalDateTime.now());
 		member.setPoint(point);
 		jokboRepository.save(jokbo);
