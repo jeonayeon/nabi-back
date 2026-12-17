@@ -26,6 +26,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -36,8 +38,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nabi.auth.PrincipalDetails;
 import com.nabi.entity.ExamSchedule;
 import com.nabi.entity.Member;
+import com.nabi.entity.MemberStudyPace;
 import com.nabi.entity.Plan;
 import com.nabi.entity.PlanSuggestion;
 import com.nabi.entity.Study;
@@ -47,6 +51,7 @@ import com.nabi.entity.SubjectPlan;
 import com.nabi.repository.PlanQueryRepository;
 import com.nabi.repository.PlanRepository;
 import com.nabi.repository.PlanSuggestionRepository;
+import com.nabi.repository.MemberStudyPaceRepository;
 import com.nabi.repository.StudyRepository;
 import com.nabi.repository.SubjectLearningItemRepository;
 import com.nabi.service.leveltest.LevelTestPlanLinkService;
@@ -80,6 +85,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	// 레벨테스트 학습 제안 연동
 	@Autowired
 	private LevelTestPlanLinkService levelTestPlanLinkService;
+
+	// 학생의 공부 속도 배율
+	@Autowired
+	private MemberStudyPaceRepository memberStudyPaceRepository;
 
 	// 족보 제안
 	@Autowired
@@ -1561,6 +1570,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		Map<String, Object> alloc = new LinkedHashMap<>(body);
 		alloc.put("labels", labels);
 		alloc.put("suggestions", suggestions.get("suggestions"));   // 제안도 일정에 넣는다
+		attachPace(memberId, subjects);
 		Map<String, Object> result = allocateSlots(alloc);
 
 		// 3-2) 할 일 설명: 내 학습 할 일의 이유·태그·단계를 "항목 × 구간" 묶음마다 만든다 (과목별 한 번). 실패한 과목은 비워 둔다
@@ -1616,6 +1626,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		alloc.put("labels", labels);
 		alloc.remove("suggestions");
 		alloc.put("lend", false);
+		attachPace(loginMemberId(), subjects);
 
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("days", allocateSlots(alloc).get("days"));
@@ -1959,7 +1970,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		}
 	 
 		/** 범위를 다 하는 데 드는 분 (어림). 숫자가 없어 셀 수 없으면 0. 파이썬 NEED_MINUTES와 같은 값이고, 문제집 단원만 문제 수가 많아 더 크게 잡는다 */
-		private static int needMinutes(String range, Map<String, Object> item) {
+		static int needMinutes(String range, Map<String, Object> item) {
 			int amount = scopeAmount(range);
 			if (amount == 0) return 0;
 			String lower = range.toLowerCase();
@@ -1971,7 +1982,48 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			else if (range.contains("회")) per = 100;
 			else if (range.contains("장")) per = 20;
 			else per = item == null || workbook || "프린트".equals(text(item.get("bookKind"))) ? 15 : 6;   // 쪽
-			return amount * per;
+			return (int) Math.round(amount * per * paceOf(item));
+		}
+
+		/** 학생이 실제로 걸리는 시간의 배율. attachPace가 넣어 둔 값이고 없으면 1 */
+		private static double paceOf(Map<String, Object> item) {
+			Object f = item == null ? null : item.get("paceFactor");
+			return f instanceof Number ? ((Number) f).doubleValue() : 1;
+		}
+
+		/** 배율의 종류. 문제집 · 프린트는 PROBLEM(문제 풀기), 나머지는 READ(읽기 · 정리) */
+		static String paceKind(String bookKind) {
+			return "문제집".equals(bookKind) || "프린트".equals(bookKind) ? "PROBLEM" : "READ";
+		}
+
+		/** 수정하기의 "시간이 안 맞아요"에서 저장한 배율을 교재마다 넣는다. 인강은 길이가 정해져 있어 넣지 않는다 */
+		private void attachPace(Long memberId, List<Map<String, Object>> subjects) {
+			Map<String, Double> factors = new HashMap<>();
+			try {
+				if (memberId != null) {
+					for (MemberStudyPace p : memberStudyPaceRepository.findByMember_MemberId(memberId)) {
+						factors.put(p.getSubjectCode() + "|" + p.getPaceKind(), p.getFactor().doubleValue());
+					}
+				}
+			} catch (Exception e) {
+				System.out.println("[pace] 배율을 읽지 못해 1배로 계산함: " + e.getMessage());   // 배율 때문에 플랜 만들기가 막히지 않게
+			}
+			for (Map<String, Object> s : subjects) {
+				if (!(s.get("items") instanceof List)) continue;
+				for (Map<String, Object> it : (List<Map<String, Object>>) s.get("items")) {
+					it.remove("paceFactor");                 // 화면에서 온 값은 쓰지 않는다
+					if ("LECTURE".equals(text(it.get("itemType")))) continue;
+					Double f = factors.get(text(s.get("subject")) + "|" + paceKind(text(it.get("bookKind"))));
+					if (f != null) it.put("paceFactor", f);
+				}
+			}
+		}
+
+		/** 로그인한 회원 id. 로그인하지 않았으면 null */
+		private static Long loginMemberId() {
+			Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+			return auth != null && auth.getPrincipal() instanceof PrincipalDetails
+					? ((PrincipalDetails) auth.getPrincipal()).getMember().getMemberId() : null;
 		}
 	 
 		/** 시험 직전 점검에서 항목 하나를 복습하는 데 드는 분 (어림). 일반 구간에서 공부한 분량의 1/REVIEW_SHARE. 셀 수 없는 범위가 있으면 0 */

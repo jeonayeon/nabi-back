@@ -20,6 +20,7 @@ import com.nabi.service.plan.PlanEditService;
  * GET  /naesinPlaner/modify/structure            플랜 구조 탭의 지금 값 (시간 · 쉬는 날 · 비율)
  * POST /naesinPlaner/modify/structure/preview    바뀌는 내용 미리 보기 (저장하지 않는다)
  * POST /naesinPlaner/modify/structure            확인 화면 [확정하기]. 할 일 탭에서 고친 것도 함께 저장한다
+ * POST /naesinPlaner/modify/situation            상황 버튼 네 개의 목록과 계산 (저장하지 않는다)
  * 실패하면 400과 {message}
  */
 @RestController
@@ -82,6 +83,18 @@ public class PlanEditController {
 	public ResponseEntity<Map<String, Object>> jeongsiStructureSave(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestBody Map<String, Object> body) {
 		return call(() -> planEditService.saveStructure(principalDetails.getMember().getMemberId(), "JEONGSI", body));
+	}
+
+	@PostMapping("/naesinPlaner/modify/situation")
+	public ResponseEntity<Map<String, Object>> naesinSituation(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		return call(() -> planEditService.situation(principalDetails.getMember().getMemberId(), "NAESIN", body));
+	}
+
+	@PostMapping("/jeongsiPlaner/modify/situation")
+	public ResponseEntity<Map<String, Object>> jeongsiSituation(@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Object> body) {
+		return call(() -> planEditService.situation(principalDetails.getMember().getMemberId(), "JEONGSI", body));
 	}
 
 	private interface Call {

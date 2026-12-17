@@ -56,6 +56,7 @@ final class StructurePlanner {
 		final int minutes;
 		int fixed;
 		Set<String> only;         // 이 과목만 넣을 수 있는 날 (내신 시험 전날). 없으면 null
+		boolean closed;           // 다른 날의 할 일을 새로 넣지 않는 날 (학생이 할 일을 뒤로 미룬 오늘)
 
 		private int cap;          // 이만큼까지 넣는다
 		private int load;
@@ -151,7 +152,7 @@ final class StructurePlanner {
 		for (Task t : tasks) {
 			if (!t.date.equals(d.date)) continue;
 			for (Day to : byDate.values()) {
-				if (to == d || to.minutes == 0) continue;
+				if (to == d || to.minutes == 0 || to.closed) continue;
 				LocalDate last = lastDay.get(t.subject);
 				if (last != null && to.date.isAfter(last)) continue;
 				if (to.only != null && !to.only.contains(t.subject)) continue;
