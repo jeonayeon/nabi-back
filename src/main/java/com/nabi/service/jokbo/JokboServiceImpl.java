@@ -583,7 +583,7 @@ public class JokboServiceImpl implements JokboService {
 		Map<String, Object> res;
 		
 		try {
-			res = aiLogService.post(memberId, "JOKBO_RECOGNIZE", gradeAiURL + "/jokbo/recognize", body);
+			res = aiLogService.post(memberId, "AI_RECOGNITION", gradeAiURL + "/jokbo/recognize", body);
 		} catch(Exception e) {
 			e.printStackTrace();
 			throw new Exception("문항 인식에 실패했어요 · 잠시 후 다시 시도해 주세요");
@@ -831,7 +831,7 @@ public class JokboServiceImpl implements JokboService {
 		body.put("pages", pageList(jokbo));
 		body.put("items", itemList);
 
-		Map<String, Object> res = aiLogService.post(null, "JOKBO_ANALYZE", gradeAiURL + "/jokbo/analyze", body);
+		Map<String, Object> res = aiLogService.post(null, "AI_JOKBO_ANALYSIS", gradeAiURL + "/jokbo/analyze", body);
 		List<Map<String, Object>> results = res == null ? new ArrayList<>() : (List<Map<String, Object>>) res.get("items");
 
 		// 다시 분석해도 덮어쓰기라 여러 번 불러도 됨
@@ -1245,7 +1245,7 @@ public class JokboServiceImpl implements JokboService {
 			body.put("subject", subject);
 			body.put("kind", kind);
 			body.put("names", sorted);
-			Map<String, Object> res = aiLogService.post(null, "JOKBO_GROUP", gradeAiURL + "/jokbo/group-names", body);
+			Map<String, Object> res = aiLogService.post(null, "AI_JOKBO_ANALYSIS", gradeAiURL + "/jokbo/group-names", body);
 			if(res != null && res.get("groups") instanceof Map) {
 				for(Map.Entry<String, Object> e : ((Map<String, Object>) res.get("groups")).entrySet()) {
 					if(e.getValue() != null) groups.put(e.getKey(), String.valueOf(e.getValue()));
