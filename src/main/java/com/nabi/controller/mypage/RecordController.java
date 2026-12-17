@@ -26,6 +26,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.dto.RecordFileDto;
 import com.nabi.dto.RecordItemDto;
+import com.nabi.service.aiLog.AiLogService;
 import com.nabi.service.mypage.RecordService;
 
 @RestController // 화면(HTML)이 아니라 데이터(JSON)를 돌려주는 컨트롤러
@@ -35,7 +36,8 @@ public class RecordController {
 	private String gradeAiURL; // 파이썬 서버 주소
 	@Autowired
 	private RecordService recordService;
-	
+	@Autowired
+	private AiLogService aiLogService; // LLM 부르고 ai_call_log 기록
 	
 	// 원래 방식: AI가 PDF를 "보고 받아 적기"
 	// PDF → AI가 페이지를 그림처럼 봄 → 원문을 다시 타이핑 → JSON → 출력 토큰多, 비싸고 느림, 없는 문장 만들고 순서 바꾸고 문장 뺄 수도 있음
@@ -75,10 +77,10 @@ public class RecordController {
 			
 			// 3. 파이썬 호출 → {"items": [...]} 또는 {"error": "..."}
 			RestTemplate restTemplate = new RestTemplate();
-			Map<String, Object> result = restTemplate.postForObject(
+			Map<String, Object> result = aiLogService.post(
+					principal.getMember().getMemberId(), "RECORD_PARSE",
 					gradeAiURL + "/record/parse",
-					new HttpEntity<>(body, headers),
-					Map.class);
+					new HttpEntity<>(body, headers));
 			
 			// 4. json 항목 → RecordItemDto 목록으로 변경
 			List<RecordItemDto> items = new ArrayList<>();

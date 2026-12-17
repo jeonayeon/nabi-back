@@ -30,6 +30,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nabi.dto.NotificationDto;
 import com.nabi.entity.Jokbo;
 import com.nabi.entity.JokboAnswer;
 import com.nabi.entity.JokboItem;
@@ -45,6 +46,8 @@ import com.nabi.repository.MemberRepository;
 import com.nabi.repository.PointHistoryRepository;
 import com.nabi.repository.SubjectRepository;
 import com.nabi.repository.jokbo.JokboQueryRepository;
+import com.nabi.service.aiLog.AiLogService;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.FileValidationUtil;
 import com.nabi.util.PageInfo;
 import com.nabi.util.PdfUtil;
@@ -75,6 +78,13 @@ public class JokboServiceImpl implements JokboService {
 	private FileValidationUtil fileValidationUtil;
 	@Value("${dupload}")
 	private String dupload;
+	@Autowired
+	private MemberService memberService;
+	@Autowired
+	private AiLogService aiLogService;
+	@Value("${gradeAiURL}")
+	private String gradeAiURL; // 파이썬 서버 주소
+	
 	
 	// 이름 묶기 결과 저장 - 같은 이름 목록이면 AI 다시 안 부름 (서버 켜져 있는 동안 유지)
 	private final Map<String, Map<String, String>> groupCache = new ConcurrentHashMap<>();
@@ -221,7 +231,7 @@ public class JokboServiceImpl implements JokboService {
 			body.put("title", title);
 			body.put("pages", pageList(jokbo));
 			body.put("items", itemList);
-			pdf = new RestTemplate().postForObject("http://localhost:8001/jokbo/pdf", body, byte[].class);
+			pdf = new RestTemplate().postForObject(gradeAiURL + "/jokbo/pdf", body, byte[].class);
 			if(pdf == null || pdf.length == 0) throw new Exception("빈 PDF");
 		} catch(Exception e) {
 			e.printStackTrace();
@@ -573,7 +583,7 @@ public class JokboServiceImpl implements JokboService {
 		Map<String, Object> res;
 		
 		try {
-			res = new RestTemplate().postForObject("http://localhost:8001/jokbo/recognize", body, Map.class);
+			res = aiLogService.post(memberId, "JOKBO_RECOGNIZE", gradeAiURL + "/jokbo/recognize", body);
 		} catch(Exception e) {
 			e.printStackTrace();
 			throw new Exception("문항 인식에 실패했어요 · 잠시 후 다시 시도해 주세요");
@@ -712,7 +722,30 @@ public class JokboServiceImpl implements JokboService {
 		jokbo.setHasGrading(hasGrading);
 		jokbo.setStatus("PENDING");
 		jokbo.setCreatedAt(LocalDateTime.now()); // 올린 날 = 등록한 날
-
+		
+		
+		// 관리자 전원에게 "검토할 합격 결과 생김" 알림 - 실패해도 등록은 그대로
+		// 제목: 누가 · 학교 / 내용: 올린 학교 전부
+		String uploader = jokbo.getMember() == null ? "학생" : jokbo.getMember().getName();
+		
+		for(Member admin : memberRepository.findByRole("ADMIN")) {
+			try {
+				NotificationDto notiDto = new NotificationDto();
+				notiDto.setMemberId(admin.getMemberId());
+				notiDto.setTitle("[족보 검토] 새로운 족보 등록");
+				notiDto.setContent(uploader + " 학생이 "
+						+ (jokbo.getSchool() == null ? "" : jokbo.getSchool().getName())
+						+ " 족보를 올렸어요. 확인해주세요.");
+				notiDto.setCategory("JOKBO");
+				notiDto.setSentAt(LocalDateTime.now());
+				notiDto.setLinkUrl("/admin/jokbo/list"); // 관리자 족보 검토 화면
+				memberService.firebaseSendMessage(notiDto);
+			} catch(Exception e) {
+				e.printStackTrace();
+			}
+		}
+		
+		
 		Map<String, Object> map = new HashMap<>();
 		map.put("jokboId", jokboId);
 		return map;
@@ -798,7 +831,7 @@ public class JokboServiceImpl implements JokboService {
 		body.put("pages", pageList(jokbo));
 		body.put("items", itemList);
 
-		Map<String, Object> res = new RestTemplate().postForObject("http://localhost:8001/jokbo/analyze", body, Map.class);
+		Map<String, Object> res = aiLogService.post(null, "JOKBO_ANALYZE", gradeAiURL + "/jokbo/analyze", body);
 		List<Map<String, Object>> results = res == null ? new ArrayList<>() : (List<Map<String, Object>>) res.get("items");
 
 		// 다시 분석해도 덮어쓰기라 여러 번 불러도 됨
@@ -1185,7 +1218,7 @@ public class JokboServiceImpl implements JokboService {
 		body.put("title", title);
 		body.put("items", itemList);
 		try {
-			return new RestTemplate().postForObject("http://localhost:8001/jokbo/answer-image", body, byte[].class);
+			return new RestTemplate().postForObject(gradeAiURL + "/jokbo/answer-image", body, byte[].class);
 		} catch(HttpClientErrorException.NotFound e) {
 			throw new Exception("답지가 없는 족보예요");      // 정답이 하나도 없을 때
 		} catch(Exception e) {
@@ -1212,7 +1245,7 @@ public class JokboServiceImpl implements JokboService {
 			body.put("subject", subject);
 			body.put("kind", kind);
 			body.put("names", sorted);
-			Map<String, Object> res = new RestTemplate().postForObject("http://localhost:8001/jokbo/group-names", body, Map.class);
+			Map<String, Object> res = aiLogService.post(null, "JOKBO_GROUP", gradeAiURL + "/jokbo/group-names", body);
 			if(res != null && res.get("groups") instanceof Map) {
 				for(Map.Entry<String, Object> e : ((Map<String, Object>) res.get("groups")).entrySet()) {
 					if(e.getValue() != null) groups.put(e.getKey(), String.valueOf(e.getValue()));
@@ -1224,5 +1257,28 @@ public class JokboServiceImpl implements JokboService {
 		}
 		groupCache.put(key, groups);
 		return groups;
+	}
+
+	// 승인됐는데 아직 분석 안 된 족보 번호들 - 자동 분석(JokboAutoAnalyzer)이 씀
+	// "분석 안 됨" = 문항은 있는데 단원 이름이 하나도 안 붙은 족보
+	@Override
+	public List<Long> unanalyzedIds() throws Exception {
+		List<Long> ids = new ArrayList<>();
+		for(Jokbo jokbo : jokboRepository.findByStatus("APPROVED")) {
+			List<JokboItem> items = jokboItemRepository.findByJokbo_JokboIdOrderByItemIdAsc(jokbo.getJokboId());
+			// 문항이 없으면 분석할 게 없음 (매번 실패 반복 방지)		
+			if(items.isEmpty()) continue;
+			boolean analyzed = false;
+			for(JokboItem item : items) {
+				// 하나라도 단원이 있으면 분석된 것
+				if(item.getUnitName() != null) {
+					analyzed = true;
+					break;
+				}
+			}
+			// 문항을 다 본 뒤에 한 번만 판단
+			if(!analyzed) ids.add(jokbo.getJokboId());
+		}
+		return ids;
 	}
 }
