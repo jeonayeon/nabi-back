@@ -880,30 +880,6 @@ public class JokboServiceImpl implements JokboService {
 		return pages;
 	}
 
-	// 경향 새로고침 - 우리 학교의 분석 안 된 승인 족보 전부 (하나 실패해도 나머지는 계속)
-	@Override
-	public Map<String, Object> analyzePending(Long memberId) throws Exception {
-		Member member = memberRepository.findById(memberId)
-				.orElseThrow(() -> new Exception("회원 정보가 없어요"));
-		if(member.getSchool() == null) throw new Exception("내 학교를 먼저 등록해 주세요");
-
-		List<Long> ids = jokboQueryRepository.findUnanalyzedIds(member.getSchool().getSchoolId());
-		int done = 0, fail = 0;
-		for(Long id : ids) {
-			try {
-				analyzeJokbo(id);
-				done++;
-			} catch(Exception e) {
-				e.printStackTrace();
-				fail++;
-			}
-		}
-		Map<String, Object> map = new HashMap<>();
-		map.put("done", done);
-		map.put("fail", fail);
-		return map;
-	}
-
 	// 출제 · 오답 경향 - 우리 학교 · 고른 과목의 승인된 족보만 (학년 · 시험은 선택)
 	// exam: "2-FINAL" 처럼 "학기-종류" (족보 목록 필터와 같은 모양), null이면 전체 시험
 	@Override

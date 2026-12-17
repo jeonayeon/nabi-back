@@ -225,31 +225,6 @@ public class JokboQueryRepository {
 	}	
 	
 	
-	// 분석 안 된 승인 족보 번호 - 우리 학교만, 문항은 있는데 단원이 하나도 안 채워진 족보 (오래된 것부터)
-	// count(컬럼)은 null이 아닌 것만 세니까, 단원 count가 0이면 아직 분석 안 한 족보
-	
-	//	SELECT j.jokbo_id
-	//	FROM jokbo_item i JOIN jokbo j ON i.jokbo_id = j.jokbo_id
-	//	WHERE j.status = 'APPROVED'
-	//	GROUP BY j.jokbo_id
-	//	HAVING COUNT(i.unit_name) = 0
-	
-	public List<Long> findUnanalyzedIds(Long schoolId) {
-		QJokbo jokbo = QJokbo.jokbo;
-		QJokboItem jokboItem = QJokboItem.jokboItem;
-		
-		return jpaQueryFactory
-				.select(jokbo.jokboId)
-				.from(jokboItem)
-				.join(jokboItem.jokbo, jokbo)
-				.where(jokbo.status.eq("APPROVED")
-						.and(jokbo.school.schoolId.eq(schoolId)))
-				.groupBy(jokbo.jokboId)
-				.having(jokboItem.unitName.count().eq(0L))
-				.orderBy(jokbo.jokboId.asc())
-				.fetch();
-	}
-	
 	// 경향 - 우리 학교 · 과목(· 학년 · 시험)의 승인된 족보 문항
 	// fetchJoin - 문항마다 족보를 따로 조회하지 않게 한 번에 같이 가져옴
 	public List<JokboItem> findTrendItems(Long schoolId, Subject subject, Integer grade, Integer semester, String examType) {

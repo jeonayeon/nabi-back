@@ -43,9 +43,8 @@ public interface JokboService {
 	void cancelDraft(Long memberId, Long jokboId) throws Exception;
 	
 	// 족보 하나 분석 - 단원·유형·서술형 주제·난이도·오답 원인 (승인된 족보만)
+	// 승인 즉시(JokboAutoAnalyzer.onApproved) + 10분마다 스케줄러가 부름 - 화면 새로고침 버튼은 없앰
 	Map<String, Object> analyzeJokbo(Long jokboId) throws Exception;
-	// 경향 새로고침 - 우리 학교의 분석 안 된 승인 족보 전부 분석
-	Map<String, Object> analyzePending(Long memberId) throws Exception;
 	// 출제 · 오답 경향 - exam: "2-FINAL" (null이면 전체 시험)
 	Map<String, Object> trend(Long memberId, String subjectCode, Integer grade, String exam) throws Exception;
 

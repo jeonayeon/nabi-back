@@ -2,6 +2,7 @@ package com.nabi.service.consult;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -42,8 +43,9 @@ import com.nabi.service.aiLog.AiLogService;
  * 입시 로드맵 (수시 · 정시)
  * - 수시: 목표 = 학교마다 필요한 내신 등급 (작을수록 좋음), 그래프 = 학기별 내신
  * - 정시: 목표 = 학교마다 필요한 백분위 (클수록 좋음), 그래프 = 모의고사별 평균 백분위
- * - 학기별 할 일은 파이썬(LLM)이 만들고, 학교마다 따로 만들어서 content.plans에 저장
- *   (처음엔 기준 학교 것만, 다른 학교는 화면에서 누를 때 roadmapPlan으로 만듦)
+ * - 학기별 할 일은 파이썬(LLM)이 로드맵 만들 때 한 번만 만들고 고정 (content.semesters)
+ *   기준은 가장 도전적인 학교(planIdx) - 학교를 눌러도 할 일은 같고, 숫자 목표만 화면이 학교마다 계산
+ *   (roadmapPlan은 예전 화면용으로 남겨 둠 - 지금 화면은 안 부름)
  */
 @Service
 @Transactional
@@ -212,12 +214,29 @@ public class RoadmapServiceImpl implements RoadmapService {
 	}
 	
 	// 지금 학기 - 회원 학년 + 달 (3~8월 1학기, 9~2월 2학기)
+	// 회원 학년이 진급 반영 안 돼 있을 수 있어서, 등록한 내신의 마지막 학기보다 앞이면 그 학기를 씀
 	private String nowSem(Long memberId) throws Exception {
 		Member member = memberRepository.findById(memberId).orElseThrow(() -> new Exception("회원 없음"));
-		if(member.getGrade() == null) return null;
-		int month = LocalDate.now().getMonthValue();
-		int semester = (month >= 3 && month <= 8) ? 1 : 2;
-		return member.getGrade() + "-" + semester;
+		
+		// 1. 회원 학년 + 달
+		String byGrade = null;
+		if(member.getGrade() != null) {
+			int month = LocalDate.now().getMonthValue();
+			int semester = (month >= 3 && month <= 8) ? 1 : 2;
+			byGrade = member.getGrade() + "-" + semester;
+		}
+		
+		// 2. 등록한 내신의 마지막 학기 (semesterMap은 학기 순서대로라 마지막 키가 가장 늦은 학기)
+		String byScore = null;
+		for(String sem : semesterMap(schoolScoreRepository.findByMember_MemberIdIn(Collections.singletonList(memberId))).keySet()) {
+			byScore = sem;
+		}
+		
+		// 3. 둘 중 더 늦은 학기
+		if(byGrade == null) return byScore;
+		if(byScore == null) return byGrade;
+		List<String> order = Arrays.asList(SEMESTERS);
+		return order.indexOf(byScore) > order.indexOf(byGrade) ? byScore : byGrade;
 	}
 
 	// 로드맵 만들기
@@ -309,10 +328,10 @@ public class RoadmapServiceImpl implements RoadmapService {
 			}
 		}
 		
-		// 5. 학기별 할 일 - 기준 학교 하나만 먼저 만듦 (기준이 없으면 첫 학교)
-		//    다른 학교는 화면에서 누를 때 roadmapPlan이 만듦 → 안 누른 학교는 비용 0
+		// 5. 학기별 할 일 - 한 번만 만들고 고정 (어느 학교를 눌러도 같은 할 일, 숫자 목표는 화면이 학교마다 계산)
+		//    기준은 가장 도전적인 학교 - 그 학교를 준비하면 아래 학교들은 자연히 챙겨짐
 		if(targets.isEmpty()) throw new Exception("고른 상담에 판정 학교가 없어요");
-		int focusIdx = baseIdx >= 0 ? baseIdx : 0;
+		int focusIdx = hardestIdx(targets);
 		List<Object> plan = callPlan(memberId, type, targets, focusIdx, summaries);
 		
 		// 6. 이전 지금 버전 → 기록으로 (먼저 반영해야 지금 버전 중복 오류 안 남)
@@ -322,15 +341,11 @@ public class RoadmapServiceImpl implements RoadmapService {
 		roadmapRepository.flush();
 		
 		// 7. 새 버전 저장
-		// plans: {"학교 번호": 학기별 할 일} - 누른 학교가 늘어날 때마다 추가됨
-		Map<String, Object> plans = new HashMap<>();
-		plans.put(String.valueOf(focusIdx), plan);
-		
 		Map<String, Object> content = new HashMap<>();
 		content.put("targets", targets);
 		content.put("baseIdx", baseIdx);
-		content.put("semesters", plan); // 처음 보여줄 것 (예전 버전 화면과 같은 자리)
-		content.put("plans", plans);
+		content.put("semesters", plan);     // 학기별 할 일 - 고정
+		content.put("planIdx", focusIdx);   // 할 일을 만든 기준 학교 번호 - 화면 제목 줄에 씀
 		
 		// 목록에 보일 대표 학교 글자 (DB 칸이 300자)
 		Map<String, Object> base = targets.get(focusIdx);
@@ -525,6 +540,19 @@ public class RoadmapServiceImpl implements RoadmapService {
 		if(nums.isEmpty()) return null;
 		if(nums.size() >= 2 && text.contains("~")) return round1((nums.get(0) + nums.get(1)) / 2);
 		return round1(nums.get(0));
+	}
+	
+	// 할 일 기준 학교 - 가장 도전적인 판정(상향 > 소신 > 적정 > 안정), 같으면 앞 학교
+	private int hardestIdx(List<Map<String, Object>> targets) {
+		List<String> order = Arrays.asList("안정", "적정", "소신", "상향");
+		int idx = 0;
+		for(int i = 1; i < targets.size(); i++) {
+			if(order.indexOf(String.valueOf(targets.get(i).get("verdict")))
+					> order.indexOf(String.valueOf(targets.get(idx).get("verdict")))) {
+				idx = i;
+			}
+		}
+		return idx;
 	}
 	
 	// 판정 표의 전형 이름 → 합격 결과에 저장된 전형 글자
