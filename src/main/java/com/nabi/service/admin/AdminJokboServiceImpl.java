@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -17,6 +18,7 @@ import com.nabi.entity.Member;
 import com.nabi.repository.JokboRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.service.auth.MemberService;
+import com.nabi.service.jokbo.JokboApprovedEvent;
 import com.nabi.util.PageInfo;
 
 
@@ -36,7 +38,8 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	
 	private static final int PAGE_SIZE = 10;
 	
-	
+	@Autowired
+	private ApplicationEventPublisher eventPublisher; // 승인 신호 보내기용	
 	
 	// 1. 
 	@Override
@@ -99,11 +102,14 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		Member member = memberRepository.findById(jokbo.getMember().getMemberId()).orElseThrow(()->new Exception("존재하지 않는 회원입니다."));
 
 		
-		jokbo.setStatus("APPROVED");
+		jokbo.setStatus("APPROVED");		
 		jokbo.setReviewedAt(LocalDateTime.now());
 		member.setPoint(point);
 		jokboRepository.save(jokbo);
 		memberRepository.save(member);
+		
+		// 승인 신호 → JokboAutoAnalyzer가 커밋 뒤 바로 분석
+		eventPublisher.publishEvent(new JokboApprovedEvent(jokbo.getJokboId()));
 		
 		// 알림 전송
 	    NotificationDto notiDto = new NotificationDto();
