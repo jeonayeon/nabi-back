@@ -111,7 +111,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 				notiDto.setTitle("[합격 결과 검토] 새로운 합격 결과 등록");
 				notiDto.setContent(member.getName() + " 학생이 "
 						+ firstUniv + more + "의 합격 결과를 올렸어요");
-				notiDto.setCategory("ADMISSION");
+				notiDto.setCategory("CERT");
 				notiDto.setSentAt(LocalDateTime.now());
 				notiDto.setLinkUrl("/admin/certs/list");
 				memberService.firebaseSendMessage(notiDto);

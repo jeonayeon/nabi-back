@@ -738,7 +738,7 @@ public class JokboServiceImpl implements JokboService {
 						+ " 족보를 올렸어요. 확인해주세요.");
 				notiDto.setCategory("JOKBO");
 				notiDto.setSentAt(LocalDateTime.now());
-				notiDto.setLinkUrl("/admin/jokbo/list"); // 관리자 족보 검토 화면
+				notiDto.setLinkUrl("/admin/jokbo/detail?jokboId=" + jokboId); // 관리자 족보 검토 화면
 				memberService.firebaseSendMessage(notiDto);
 			} catch(Exception e) {
 				e.printStackTrace();
