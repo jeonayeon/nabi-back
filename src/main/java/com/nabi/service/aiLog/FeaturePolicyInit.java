@@ -25,15 +25,7 @@ public class FeaturePolicyInit implements org.springframework.boot.CommandLineRu
 	// 기능 코드 → 이름 (aiLogService.post에 넘기는 코드와 같아야 함)
 	private static final Map<String, String> FEATURES = new LinkedHashMap<>();
 	static {
-		FEATURES.put("CONSULT_CHAT", "입시 상담 채팅");
-		FEATURES.put("CONSULT_SUMMARY", "입시 상담 요약");
-		FEATURES.put("CONSULT_REPORT", "입시 상담 첫 답변");
-		FEATURES.put("ROADMAP", "입시 로드맵 생성");
-		FEATURES.put("JOKBO_RECOGNIZE", "족보 문항 인식");
-		FEATURES.put("JOKBO_ANALYZE", "족보 경향 분석");
-		FEATURES.put("JOKBO_GROUP", "족보 단원 · 유형 이름 정리");
-		FEATURES.put("RECORD_PARSE", "학생부 인식");
-		FEATURES.put("SCORE_PARSE", "성적표 인식");
+		FEATURES.put("AI_JOKBO_ANALYSIS", "족보 경향 분석");
 	}
 
 	// Spring이 다 켜진 직후 한 번 실행됨
