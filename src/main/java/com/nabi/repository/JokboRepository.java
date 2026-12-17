@@ -1,5 +1,6 @@
 package com.nabi.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 
@@ -21,4 +22,7 @@ public interface JokboRepository extends JpaRepository<Jokbo, Long> {
 	List<Jokbo> findByMember_MemberIdAndStatus(Long memberId, String status);
 
 	List<Jokbo> findTop3ByStatusOrderByCreatedAtDesc(String status);
+	
+	Long countByMember_MemberId(Long memberId);
+	Long countByMember_MemberIdAndCreatedAtAfter(Long memberId, LocalDateTime since);
 }

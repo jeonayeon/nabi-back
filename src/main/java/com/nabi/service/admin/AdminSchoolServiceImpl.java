@@ -38,6 +38,8 @@ public class AdminSchoolServiceImpl implements AdminSchoolService {
 	private static final int PAGE_SIZE = 10;
 	
 	
+	
+	
 	// 1. 
 	@Override
 	public List<SchoolDto> schoolList(String keyword, String address, String schoolLevel, String schoolType,

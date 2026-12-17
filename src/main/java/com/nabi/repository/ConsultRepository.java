@@ -1,5 +1,6 @@
 package com.nabi.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,4 +16,7 @@ public interface ConsultRepository extends JpaRepository<Consult, Long> {
 	// 상담 목록 - 수시/정시
 	List<Consult> findByMember_MemberIdAndTypeOrderByCreatedAtDesc(Long memberId, String type);
 
+	
+	Long countByMember_MemberId(Long memberId);
+	Long countByMember_MemberIdAndCreatedAtAfter(Long memberId, LocalDateTime since);
 }

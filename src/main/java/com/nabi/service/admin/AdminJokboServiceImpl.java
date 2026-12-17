@@ -100,6 +100,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 
 		
 		jokbo.setStatus("APPROVED");
+		jokbo.setRewardPoint(point.intValue());
 		jokbo.setReviewedAt(LocalDateTime.now());
 		member.setPoint(point);
 		jokboRepository.save(jokbo);
