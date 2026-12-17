@@ -74,7 +74,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		
 		Jokbo jokbo = jokboRepository.findById(jokboId).orElseThrow(()->new Exception("존재하지 않는 족보입니다."));
 
-		jokbo.setStatus("REJECT");
+		jokbo.setStatus("REJECTED");
 		jokbo.setRejectReason(rejectReason);
 		jokbo.setReviewedAt(LocalDateTime.now());
 		jokboRepository.save(jokbo);
@@ -86,7 +86,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	    notiDto.setContent("업로드하신 족보가 반려되었습니다. 사유: " + rejectReason);
 	    notiDto.setCategory("JOKBO");
 	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/jokbo?jokboId=" + jokbo.getJokboId());
+	    notiDto.setLinkUrl("/jokbo?tab=mine");
 	    memberService.firebaseSendMessage(notiDto);
 
 		return jokbo.getJokboId();
@@ -112,7 +112,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	    notiDto.setContent("업로드하신 족보가 승인되었습니다.");
 	    notiDto.setCategory("JOKBO");
 	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/jokbo?jokboId=" + jokbo.getJokboId());
+	    notiDto.setLinkUrl("/jokbo?tab=mine");
 	    memberService.firebaseSendMessage(notiDto);
 		
 		return jokbo.getJokboId();

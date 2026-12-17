@@ -94,7 +94,7 @@ public class AdminCertServiceImpl implements AdminCertService {
 	    notiDto.setContent("업로드하신 합격 인증이 승인되었습니다.");
 	    notiDto.setCategory("CERT");
 	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/cert?proofId=" + cert.getProofId());
+	    notiDto.setLinkUrl("/consult/result");
 	    memberService.firebaseSendMessage(notiDto);
 	    
 	    
@@ -125,7 +125,7 @@ public class AdminCertServiceImpl implements AdminCertService {
 	    notiDto.setContent("업로드하신 합격 인증이 반려되었습니다. 사유: " + rejectReason);
 	    notiDto.setCategory("CERT");
 	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/cert?proofId=" + cert.getProofId());
+	    notiDto.setLinkUrl("/consult/result");
 	    memberService.firebaseSendMessage(notiDto);
 	    
 	    
