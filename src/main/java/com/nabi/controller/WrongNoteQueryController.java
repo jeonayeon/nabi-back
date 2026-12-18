@@ -46,20 +46,28 @@ public class WrongNoteQueryController {
             String learningType,
 
             @RequestParam(name = "status", required = false)
-            String status
-    ) {
+            String status,
+
+            @RequestParam(name = "page", defaultValue = "0")
+            int page,
+
+            @RequestParam(name = "size", defaultValue = "9")
+            int size
+            ) {
 
         // 1-1. 로그인 회원 ID 조회
         Long memberId = getMemberId(authentication);
 
-        // 1-2. 오답노트 목록 및 통계 조회
+        // 1-2. 오답노트 목록 및 통계 페이징 조회
         WrongNoteListResponseDto response =
                 wrongNoteQueryService.getWrongNotes(
                         memberId,
                         keyword,
                         subjectCode,
                         learningType,
-                        status
+                        status,
+                        page,
+                        size
                 );
 
         return ResponseEntity.ok(response);

@@ -32,6 +32,7 @@ import com.nabi.repository.LevelTestSessionQuestionRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.QuestionRepository;
 import com.nabi.repository.SubjectRepository;
+import com.nabi.util.LevelTestSubjectCode;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -131,16 +132,20 @@ public class LevelTestPersistenceService {
         for (LevelTestGenerateResponseDto generated :
                 generatedResults) {
 
-            Subject subject =
-                    subjectRepository.findById(
-                            generated.getSubjectCode()
-                    )
-                    .orElseThrow(() ->
-                            new ResponseStatusException(
-                                    HttpStatus.BAD_REQUEST,
-                                    "과목 정보가 존재하지 않습니다."
-                            )
-                    );
+        	Subject subject =
+        	        subjectRepository.findById(
+
+        	                LevelTestSubjectCode.toDb(
+        	                        generated.getSubjectCode()
+        	                )
+
+        	        )
+        	        .orElseThrow(() ->
+        	                new ResponseStatusException(
+        	                        HttpStatus.BAD_REQUEST,
+        	                        "과목 정보가 존재하지 않습니다."
+        	                )
+        	        );
 
             List<GeneratedQuestion> generatedQuestions =
                     new ArrayList<>(generated.getQuestions());

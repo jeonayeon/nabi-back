@@ -47,6 +47,20 @@ public class AiRecognitionClient {
     private static final Set<String> ALLOWED_SUBJECT_CODES =
             Set.of("KOR", "ENG", "MATH");
 
+    // DB 과목 코드를 AI 서버 과목 코드로 변환
+    private String normalizeSubjectCode(String subjectCode) {
+
+        if ("KOREAN".equals(subjectCode)) {
+            return "KOR";
+        }
+
+        if ("ENGLISH".equals(subjectCode)) {
+            return "ENG";
+        }
+
+        return subjectCode;
+    }
+
     private static final Set<String> ALLOWED_MEDIA_TYPES =
             Set.of(
                 "image/jpeg",
@@ -107,13 +121,16 @@ public class AiRecognitionClient {
 
     ) {
 
-        // 3-1. 요청 데이터 검증
-        validateRequest(
-            filePath,
-            mediaType,
-            subjectCode,
-            maxQuestions
-        );
+    	// AI 서버용 과목 코드 변환
+    	subjectCode = normalizeSubjectCode(subjectCode);
+
+    	// 3-1. 요청 데이터 검증
+    	validateRequest(
+    	    filePath,
+    	    mediaType,
+    	    subjectCode,
+    	    maxQuestions
+    	);
 
 
         // 3-2. FastAPI 요청 URL
@@ -264,12 +281,15 @@ public class AiRecognitionClient {
 	
 	 ) {
 	
-	     // 1. 직접 입력 요청 데이터 검증
-	     validateTextRequest(
-	         problemText,
-	         subjectCode,
-	         maxQuestions
-	     );
+		// AI 서버용 과목 코드 변환
+		 subjectCode = normalizeSubjectCode(subjectCode);
+
+		 // 1. 직접 입력 요청 데이터 검증
+		 validateTextRequest(
+		     problemText,
+		     subjectCode,
+		     maxQuestions
+		 );
 	
 	
 	     // 2. FastAPI 직접 입력 인식 URL
@@ -721,18 +741,16 @@ public class AiRecognitionClient {
 	
 	 ) {
 	
-	     // 6-1. 기존 요청 데이터 검증 메서드 재사용
-	     validateRequest(
-	
-	         filePath,
-	
-	         mediaType,
-	
-	         subjectCode,
-	
-	         1
-	
-	     );
+		// AI 서버용 과목 코드 변환
+		 subjectCode = normalizeSubjectCode(subjectCode);
+
+		 // 6-1. 기존 요청 데이터 검증 메서드 재사용
+		 validateRequest(
+		     filePath,
+		     mediaType,
+		     subjectCode,
+		     1
+		 );
 	
 	
 	     // 6-2. 재검사 대상 문항 번호 검증

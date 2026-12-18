@@ -35,6 +35,7 @@ import com.nabi.repository.LevelTestSessionRepository;
 import com.nabi.repository.LevelTestSessionQuestionRepository;
 import com.nabi.repository.LevelTestAnswerRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.util.LevelTestSubjectCode;
 
 import com.nabi.service.credit.CreditUsageService;
 
@@ -346,8 +347,10 @@ public class LevelTestAnalysisTransactionService {
                             )
 
                             .subjectCode(
-                                    question.getSubjectCode()
-                                            .getSubjectCode()
+                                    LevelTestSubjectCode.toApi(
+                                            question.getSubjectCode()
+                                                    .getSubjectCode()
+                                    )
                             )
 
                             .subjectName(

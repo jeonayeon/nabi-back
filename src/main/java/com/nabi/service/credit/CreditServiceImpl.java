@@ -150,6 +150,33 @@ public class CreditServiceImpl implements CreditService {
 
         if (existing != null) {
 
+            // 월 지급 정책 상향 시 현재 기간 차액만 지급 (사용 이력 보존)
+            int targetGrant = membership.getMonthlyCredits();
+            int currentGrant = existing.getGranted();
+
+            if (targetGrant > currentGrant) {
+                int additional = targetGrant - currentGrant;
+                int newBalance = Math.addExact(existing.getBalance(), additional);
+
+                existing.setGranted(targetGrant);
+                existing.setBalance(newBalance);
+                CreditBalance saved = creditBalanceRepository.save(existing);
+
+                // 회원 잠금 + 지급량 갱신으로 재조회 시 중복 지급 방지
+                creditHistoryRepository.save(
+                    CreditHistory.builder()
+                        .creditBalance(saved)
+                        .type("GRANT")
+                        .amount(additional)
+                        .balance(newBalance)
+                        .eventKey("GRANT:POLICY:" + memberId + ":"
+                                + periodStart + ":" + targetGrant)
+                        .build()
+                );
+
+                return saved;
+            }
+
             return existing;
         }
 

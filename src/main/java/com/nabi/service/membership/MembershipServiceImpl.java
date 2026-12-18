@@ -21,7 +21,6 @@ import com.nabi.repository.MembershipUserRepository;
 import com.nabi.service.credit.CreditService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
-import com.nabi.repository.SubmissionFileRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -35,7 +34,6 @@ public class MembershipServiceImpl implements MembershipService {
     private final MembershipUserRepository membershipUserRepository;
     private final FeaturePolicyRepository featurePolicyRepository;
     private final CreditService creditService;
-    private final SubmissionFileRepository submissionFileRepository;
 
     private static final String FREE = "FREE";
     private static final String PREMIUM = "PREMIUM";
@@ -118,40 +116,6 @@ public class MembershipServiceImpl implements MembershipService {
         } else {
             status = "ACTIVE";
         }
-        
-        // 월 업로드 허용량
-        Integer monthlyUploadLimit =
-                getPolicyLimit("UPLOAD_MONTHLY", premium);
-
-        // 현재 사용 기간의 전체 업로드 페이지 수
-        Long uploadPageSum =
-                submissionFileRepository.sumUploadPages(
-                        memberId,
-                        credit.getPeriodStart(),
-                        credit.getPeriodEnd());
-
-        // 페이지 수 미확인 파일 개수
-        long unknownUploadFileCount =
-                submissionFileRepository
-                .countByMember_MemberIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThanAndPageCountIsNull(
-                        memberId,
-                        credit.getPeriodStart(),
-                        credit.getPeriodEnd());
-
-        // 정확한 사용량 집계 가능 여부
-        boolean uploadUsageComplete =
-                unknownUploadFileCount == 0;
-
-        // 사용한 페이지 수
-        Integer usedUploadPages = uploadUsageComplete
-                ? Math.toIntExact(uploadPageSum)
-                : null;
-
-        // 남은 페이지 수
-        Integer remainingUploadPages =
-                uploadUsageComplete && monthlyUploadLimit != null
-                ? Math.max(0, monthlyUploadLimit - usedUploadPages)
-                : null;
 
         // ========================================
         // 응답 DTO 구성
@@ -211,12 +175,6 @@ public class MembershipServiceImpl implements MembershipService {
                 .creditPeriodEnd(credit == null
                         ? null : credit.getPeriodEnd())
 
-                .monthlyUploadLimit(monthlyUploadLimit)
-                .usedUploadPages(usedUploadPages)
-                .remainingUploadPages(remainingUploadPages)
-                .unknownUploadFileCount(unknownUploadFileCount)
-                .uploadUsageComplete(uploadUsageComplete)
-
                 .imageUploadLimit(
                         getPolicyLimit("UPLOAD_IMAGE_COUNT", premium))
 
@@ -225,12 +183,6 @@ public class MembershipServiceImpl implements MembershipService {
 
                 .imageSizeLimit(
                         getPolicyLimit("UPLOAD_IMAGE_SIZE", premium))
-
-                .gradingQuestionLimit(
-                        getPolicyLimit("GRADING_QUESTION_COUNT", premium))
-
-                .retryLimit(
-                        getPolicyLimit("GRADING_RETRY_COUNT", premium))
 
                 .build();
     }
@@ -301,7 +253,7 @@ public class MembershipServiceImpl implements MembershipService {
                         "존재하지 않는 회원입니다."));
 
         LocalDateTime now = LocalDateTime.now(KST);
- 
+
         MembershipUser current =
              findActivePremiumMembership(memberId, now);
 
@@ -352,54 +304,54 @@ public class MembershipServiceImpl implements MembershipService {
         }
 
         membershipUserRepository.save(current);
-    } 
-    
+    }
+
 	 // ========================================
 	 // 6. 구독 해지 예약
 	 // ========================================
-	
+
 	 @Override
 	 @Transactional
 	 public void cancelMembership(Long memberId) {
-	
+
 	     // 동일 회원의 동시 요청 방지
 	     memberRepository.findByIdForUpdate(memberId)
 	             .orElseThrow(() -> new ResponseStatusException(
 	                     HttpStatus.NOT_FOUND,
 	                     "존재하지 않는 회원입니다."));
-	
+
 	     LocalDateTime now = LocalDateTime.now(KST);
-	
+
 	     MembershipUser current =
 	             findActivePremiumMembership(memberId, now);
-	
+
 	     // 무료 회원은 구독 해지 불가
 	     if (current == null) {
 	         throw new ResponseStatusException(
 	                 HttpStatus.CONFLICT,
 	                 "해지할 프리미엄 이용권이 없습니다.");
 	     }
-	
+
 	     // 이미 해지 신청한 경우 중복 처리 방지
 	     if (current.getCancelAt() != null) {
 	         return;
 	     }
-	
+
 	     // 다음 자동 결제 중단
 	     current.setAutoPayment(false);
-	
+
 	     // 포인트 자동 결제 비활성화
 	     current.setAutoPoint(false);
-	
+
 	     // 해지 신청일 저장
 	     current.setCancelAt(now);
-	
+
 	     // 이용 기간 변경 예약 취소
 	     current.setNextMembership(null);
-	
+
 	     // 다음 결제 예정일 제거
 	     current.setNextPayAt(null);
-	
+
 	     // 현재 이용 기간 및 상태는 유지
 	     membershipUserRepository.save(current);
 	 }

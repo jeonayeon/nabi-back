@@ -71,6 +71,13 @@ public class TodayStatisticsDto {
         private Long current;
 
         private long previous;
+
+        // 이번 주 과목별 풀이 문항 수
+        private long korean;
+
+        private long math;
+
+        private long english;
     }
 
 

@@ -31,6 +31,8 @@ import com.nabi.repository.StudyRepository;
 import com.nabi.repository.SubjectRepository;
 import com.nabi.repository.SubmissionFileRepository;
 import com.nabi.service.credit.RecognitionCreditService;
+import com.nabi.service.membership.MembershipService;
+import com.nabi.dto.membership.MembershipCurrentDto;
 
 import com.nabi.util.FileStorageUtil;
 import com.nabi.util.FileValidationUtil;
@@ -56,10 +58,11 @@ public class ProblemUploadServiceImpl
     private final ProblemSubmissionRepository problemSubmissionRepository;
     private final SubmissionFileRepository submissionFileRepository;
     private final RecognitionJobRepository recognitionJobRepository;
-    
+
     // 인식 크레딧 관리 서비스
     private final RecognitionCreditService recognitionCreditService;
-    
+    private final MembershipService membershipService;
+
     private final ApplicationEventPublisher eventPublisher;
 
     private final FileStorageUtil fileStorageUtil;
@@ -132,14 +135,33 @@ public class ProblemUploadServiceImpl
 
         // 파일별 실제 업로드 페이지 수 관리
         List<Integer> filePageCounts = new ArrayList<>();
-        
+
 
 	     // IMAGE / PDF 입력인 경우에만 파일 검증
 	     if (!"TEXT".equals(request.getInputType())) {
-	
+
+             // 회원 등급에 따라 DB 정책을 적용. 인식 비용 차감 전에 검증한다.
+             MembershipCurrentDto limits = membershipService.getCurrentMembership(memberId);
+             int imageLimit = requireUploadLimit(limits.getImageUploadLimit(), "이미지");
+             int pdfLimit = requireUploadLimit(limits.getPdfPageLimit(), "PDF");
+             int sizeLimitMb = requireUploadLimit(limits.getImageSizeLimit(), "파일 크기");
+             int fileLimit = "PDF".equals(request.getInputType()) ? pdfLimit : imageLimit;
+
+             if (files.size() > fileLimit) {
+                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                         "한 번에 최대 " + fileLimit + "개까지 업로드할 수 있습니다.");
+             }
+
+             for (MultipartFile file : files) {
+                 if (file.getSize() > sizeLimitMb * 1024L * 1024L) {
+                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                         "파일당 최대 " + sizeLimitMb + "MB까지 업로드할 수 있습니다.");
+                 }
+             }
+
 	         // 전체 PDF 페이지 수
 	         int totalPdfPages = 0;
-	
+
 	         // 실제 파일 내용 검증
 	         for (MultipartFile file : files) {
 
@@ -152,6 +174,10 @@ public class ProblemUploadServiceImpl
 
 	             // 전체 PDF 페이지 수 검증
 	             fileValidationUtil.validateTotalPdfPages(totalPdfPages);
+                 if (totalPdfPages > pdfLimit) {
+                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                             "PDF 합산 페이지는 최대 " + pdfLimit + "페이지까지 업로드할 수 있습니다.");
+                 }
 
 	             // 이미지는 1페이지, PDF는 실제 페이지 수 저장
 	             filePageCounts.add(
@@ -160,7 +186,7 @@ public class ProblemUploadServiceImpl
 	                             : validatedPageCount
 	             );
 	         }
-	
+
 	         // 중복 파일 검증
 	         fileValidationUtil.validateDuplicateFiles(files);
 	     }
@@ -168,29 +194,29 @@ public class ProblemUploadServiceImpl
 
 	     // 1-6. 문제 제출 기본 정보 생성
 	     ProblemSubmission submission = ProblemSubmission.builder()
-	
+
 	             .member(member)
-	
+
 	             .study(study)
-	
+
 	             .subjectCode(subject)
-	
+
 	             .inputType(request.getInputType())
-	
+
 	             // 직접 입력 유형인 경우에만 원본 저장
 	             .originalText(
 	                 "TEXT".equals(request.getInputType())
 	                     ? request.getProblemText()
 	                     : null
 	             )
-	
+
 	             .learningType(request.getLearningType())
-	
+
 	             .status("DRAFT")
-	
+
 	             .build();
-	
-	
+
+
 	     // 문제 제출 정보 DB 저장
 	     submission = problemSubmissionRepository.save(submission);
 
@@ -275,10 +301,10 @@ public class ProblemUploadServiceImpl
 	             .submissionId(submission.getSubmissionId())
 	             .status("PENDING")
 	             .build();
-	
+
 	     recognitionJob = recognitionJobRepository.save(recognitionJob);
-	
-	
+
+
 	     // ========================================
 	     // 1-10-1. AI 인식 기본 크레딧 선차감
 	     // ========================================
@@ -286,12 +312,12 @@ public class ProblemUploadServiceImpl
 	             memberId,
 	             recognitionJob.getJobId()
 	     );
-	
-	
+
+
 	     // ========================================
 	     // AI 인식 작업 이벤트 발행
 	     // ========================================
-	
+
 	     // 최대 인식 가능 문항 수
 	     int maxQuestions = 30;
 
@@ -314,6 +340,15 @@ public class ProblemUploadServiceImpl
                 .build();
     }
 
+
+    // 정책 누락/잘못된 값이 있더라도 무제한 업로드가 되지 않도록 검증
+    private int requireUploadLimit(Integer value, String label) {
+        if (value == null || value < 1 || value > 10) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    label + " 업로드 제한 정책을 확인해 주세요.");
+        }
+        return value;
+    }
 
     // ========================================
     // 2. 요청 데이터 검증
@@ -376,47 +411,47 @@ public class ProblemUploadServiceImpl
 
 	     // 직접 입력 검증
 	     if ("TEXT".equals(inputType)) {
-	
+
 	         // 직접 입력 원본 존재 여부 검증
 	         if (!hasText || hasFiles) {
-	
+
 	             throw new IllegalArgumentException(
 	                 "문제 내용을 직접 입력해 주세요."
 	             );
 	         }
-	
-	
+
+
 	         // 직접 입력 원본 조회
 	         String problemText = request.getProblemText();
-	
-	
+
+
 	         // 최대 입력 글자 수 검증
 	         int textLength = problemText.codePointCount(
 	             0,
 	             problemText.length()
 	         );
-	
+
 	         if (textLength > MAX_TEXT_LENGTH) {
-	
+
 	             throw new IllegalArgumentException(
 	                 "직접 입력 내용은 20,000자를 초과할 수 없습니다."
 	             );
 	         }
-	
-	
+
+
 	         // 직접 입력 지원 과목 검증
 	         String subjectCode = request.getSubjectCode();
-	
-	         if (!"KOR".equals(subjectCode)
-	                 && !"ENG".equals(subjectCode)
+
+	         if (!"KOREAN".equals(subjectCode)
+	                 && !"ENGLISH".equals(subjectCode)
 	                 && !"MATH".equals(subjectCode)) {
-	
+
 	             throw new IllegalArgumentException(
-	                 "지원하지 않는 과목 코드입니다."
+	                     "지원하지 않는 과목 코드입니다."
 	             );
 	         }
-	
-	
+
+
 	         // 직접 입력 검증 완료
 	         return;
 	     }

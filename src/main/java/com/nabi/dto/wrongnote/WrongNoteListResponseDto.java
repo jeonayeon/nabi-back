@@ -1,4 +1,3 @@
-
 package com.nabi.dto.wrongnote;
 
 import java.util.List;
@@ -30,6 +29,11 @@ public class WrongNoteListResponseDto {
     // 3. 검색 및 필터링 결과 개수
     // ========================================
     private long filteredCount;
+
+    // DB 페이지 정보 (0-based)
+    private int page;
+    private int size;
+    private long totalPages;
 
     // ========================================
     // 4. 오답노트 목록

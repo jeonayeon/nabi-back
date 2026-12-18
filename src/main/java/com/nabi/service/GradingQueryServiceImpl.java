@@ -47,9 +47,6 @@ public class GradingQueryServiceImpl implements GradingQueryService {
     private final GradingResultRepository gradingResultRepository;
     private final ObjectMapper objectMapper;
 
-    // 오답 재풀이 최대 횟수
-    private static final int MAX_RETRY_COUNT = 3;
-
     // ========================================
     // 1. 최종 채점 결과 조회
     // ========================================
@@ -397,8 +394,7 @@ public class GradingQueryServiceImpl implements GradingQueryService {
                 incorrect
                 && wrongNote != null
                 && !resolved
-                && "ACTIVE".equals(wrongNote.getStatus())
-                && retryCount < MAX_RETRY_COUNT;
+                && "ACTIVE".equals(wrongNote.getStatus());
 
         // 3-10. 학생 공개용 DTO 생성
         return GradingQueryQuestionDto.builder()
@@ -465,7 +461,7 @@ public class GradingQueryServiceImpl implements GradingQueryService {
 
                 // 실제 재풀이 횟수 반환
                 .retryCount(retryCount)
-                .maxRetryCount(MAX_RETRY_COUNT)
+                .maxRetryCount(null)
 
                 .build();
     }

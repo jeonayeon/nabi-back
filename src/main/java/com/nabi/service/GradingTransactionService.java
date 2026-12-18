@@ -296,13 +296,36 @@ public class GradingTransactionService {
     // 10. 과목 코드 조회
     // ========================================
     private String getSubjectCode(ProblemSubmission submission) {
-        if (submission.getSubjectCode() == null || submission.getSubjectCode().getSubjectCode() == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "채점 대상 과목 정보가 존재하지 않습니다.");
+
+        if (submission.getSubjectCode() == null
+                || submission.getSubjectCode().getSubjectCode() == null) {
+
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "채점 대상 과목 정보가 존재하지 않습니다."
+            );
         }
-        String subjectCode = submission.getSubjectCode().getSubjectCode();
+
+        String subjectCode =
+                submission.getSubjectCode().getSubjectCode();
+
+        // DB 과목 코드를 AI 서버 과목 코드로 변환
+        if ("KOREAN".equals(subjectCode)) {
+            subjectCode = "KOR";
+
+        } else if ("ENGLISH".equals(subjectCode)) {
+            subjectCode = "ENG";
+        }
+
+        // 지원 과목 검증
         if (!List.of("KOR", "ENG", "MATH").contains(subjectCode)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지원하지 않는 채점 과목입니다.");
+
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "지원하지 않는 채점 과목입니다."
+            );
         }
+
         return subjectCode;
     }
 

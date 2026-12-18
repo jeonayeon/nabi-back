@@ -47,8 +47,6 @@ public class WrongNoteRetryTransactionService {
     @PersistenceContext
     private EntityManager entityManager;
 
-    private static final int MAX_RETRY_COUNT = 3;
-
     private static final int MAX_ANSWER_LENGTH = 5000;
     private static final int MAX_SOLUTION_LENGTH = 10000;
 
@@ -330,27 +328,16 @@ public class WrongNoteRetryTransactionService {
             );
         }
 
-        // 3-8. 남은 재풀이 횟수 계산
-        int remainingRetryCount = Math.max(
-                0,
-                MAX_RETRY_COUNT - retryCount
-        );
-
-        // 3-9. 추가 재풀이 가능 여부
+    	// 3-8. 추가 재풀이 가능 여부
         boolean canRetry =
-                STATUS_ACTIVE.equals(note.getStatus())
-                && remainingRetryCount > 0;
+                STATUS_ACTIVE.equals(note.getStatus());
 
-        // 3-10. 결과 메시지 생성
+        // 3-9. 결과 메시지 생성
         String message;
 
         if (isCorrect) {
 
             message = "정답입니다. 오답 문제를 해결했습니다.";
-
-        } else if (remainingRetryCount == 0) {
-
-            message = "오답입니다. 재풀이 가능 횟수를 모두 사용했습니다.";
 
         } else {
 
@@ -367,8 +354,8 @@ public class WrongNoteRetryTransactionService {
                 .isCorrect(isCorrect)
 
                 .retryCount(retryCount)
-                .maxRetryCount(MAX_RETRY_COUNT)
-                .remainingRetryCount(remainingRetryCount)
+                .maxRetryCount(null)
+                .remainingRetryCount(null)
 
                 .status(note.getStatus())
                 .resolved(
@@ -452,9 +439,7 @@ public class WrongNoteRetryTransactionService {
 
         // 예상 재풀이 횟수 확인
         if (request.getExpectedRetryCount() == null
-                || request.getExpectedRetryCount() < 0
-                || request.getExpectedRetryCount()
-                    > MAX_RETRY_COUNT) {
+                || request.getExpectedRetryCount() < 0) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -519,15 +504,6 @@ public class WrongNoteRetryTransactionService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "재풀이할 수 없는 오답노트 상태입니다."
-            );
-        }
-
-        // 최대 재풀이 횟수 제한
-        if (retryCount >= MAX_RETRY_COUNT) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "재풀이 가능 횟수를 모두 사용했습니다."
             );
         }
     }
@@ -661,8 +637,7 @@ public class WrongNoteRetryTransactionService {
         Integer retryCount = note.getRetryCount();
 
         if (retryCount == null
-                || retryCount < 0
-                || retryCount > MAX_RETRY_COUNT) {
+                || retryCount < 0) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -790,26 +765,30 @@ public class WrongNoteRetryTransactionService {
 	             context.getExpectedRetryCount()
 	     );
 	
-	     // 과목별 크레딧 정책 결정
-	     String featureCode;
-	
-	     switch (context.getSubjectCode()) {
-	
-	         case "KOR":
-	         case "ENG":
-	             featureCode = "AI_GRADING_DESCRIPTIVE";
-	             break;
-	
-	         case "MATH":
-	             featureCode = "AI_GRADING_MATH";
-	             break;
-	
-	         default:
-	             throw new ResponseStatusException(
-	                     HttpStatus.BAD_REQUEST,
-	                     "지원하지 않는 과목입니다."
-	             );
+	     // 서술형 AI 재채점만 크레딧 차감
+	     if (!"ESSAY".equals(context.getQuestionType())) {
+
+	         throw new ResponseStatusException(
+	                 HttpStatus.BAD_REQUEST,
+	                 "서술형 문항만 AI 재채점할 수 있습니다."
+	         );
 	     }
+
+	     // 지원 과목 검증
+	     String subjectCode = context.getSubjectCode();
+
+	     if (!"KOR".equals(subjectCode)
+	             && !"ENG".equals(subjectCode)
+	             && !"MATH".equals(subjectCode)) {
+
+	         throw new ResponseStatusException(
+	                 HttpStatus.BAD_REQUEST,
+	                 "지원하지 않는 과목입니다."
+	         );
+	     }
+
+	     // 서술형 문항별 크레딧 정책 (10C)
+	     String featureCode = "AI_GRADING_QUESTION";
 	
 	     // 오답노트 및 재풀이 회차별 식별키
 	     String baseKey =
