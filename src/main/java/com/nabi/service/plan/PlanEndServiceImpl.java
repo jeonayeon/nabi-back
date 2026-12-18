@@ -27,7 +27,7 @@ public class PlanEndServiceImpl implements PlanEndService {
 	@Autowired
 	private StudyRepository studyRepository;
 
-	private static final Map<String, String> SUBJECT_NAME = Map.of("KOR", "국어", "ENG", "영어", "MATH", "수학");
+	private static final Map<String, String> SUBJECT_NAME = Map.of("KOREAN", "국어", "ENGLISH", "영어", "MATH", "수학");
 
 	/** 내 플랜이고 종류가 맞고 끝난 플랜만 */
 	private Plan endedPlan(Long memberId, String type, Long planId) {
@@ -55,8 +55,8 @@ public class PlanEndServiceImpl implements PlanEndService {
 	/** 과목 플랜 id → 과목 코드 (국영수 순, 없는 과목은 빠진다) */
 	private static Map<Long, String> subjectOf(Plan plan) {
 		Map<Long, String> m = new LinkedHashMap<>();
-		if (plan.getKorSubjectPlan() != null) m.put(plan.getKorSubjectPlan().getSubjectPlanId(), "KOR");
-		if (plan.getEngSubjectPlan() != null) m.put(plan.getEngSubjectPlan().getSubjectPlanId(), "ENG");
+		if (plan.getKorSubjectPlan() != null) m.put(plan.getKorSubjectPlan().getSubjectPlanId(), "KOREAN");
+		if (plan.getEngSubjectPlan() != null) m.put(plan.getEngSubjectPlan().getSubjectPlanId(), "ENGLISH");
 		if (plan.getMathSubjectPlan() != null) m.put(plan.getMathSubjectPlan().getSubjectPlanId(), "MATH");
 		return m;
 	}

@@ -215,7 +215,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			body.put("trapNames", null);                          // 함정 이름은 AI가 정한다 (유사 문제는 틀린 문제를 보고 정한다)
 			if (PlanSimilarService.ORIGIN.equals(ps.getOriginType()) && ps.getConcept() != null) {
 				List<Map<String, Object>> sources = planSimilarService.sources(conceptKey(ps, "wrongNoteIds"));
-				body.put("sourceProblems", PlanSimilarService.forAi(sources));
+				body.put("sourceProblems", PlanSimilarServiceImpl.forAi(sources));
 				body.put("_sources", sources);                      // 카드에 붙여 저장한다 (Python에는 안 보낸다)
 			}
 			body.put("hasPassage", !"MATH".equals(code));
@@ -370,7 +370,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	public Map<String, Object> fill(Map<String, Object> data, String planType) throws Exception {
 	    Map<String, Object> body = new HashMap<>();
 	    body.put("planType", checkPlanType(planType));
-	    body.put("subjects", List.of("KOR", "ENG", "MATH"));
+	    body.put("subjects", List.of("KOREAN", "ENGLISH", "MATH"));
 	    body.put("fallbackSubject", data.get("fallbackSubject"));
 	    body.put("text", data.get("text"));
 	    
@@ -437,7 +437,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	@Override
 	public Map<String, Object> interpret(Map<String, Object> body, String planType) throws Exception {
 		 checkPlanType(planType);
-		 final Set<String> subjectCodes = Set.of("KOR", "ENG", "MATH");
+		 final Set<String> subjectCodes = Set.of("KOREAN", "ENGLISH", "MATH");
 		    final int maxRows = 30;      // 한 과목 교재 줄 상한
 		    final int maxWish = 2000;    // 바라는 점 글자 상한
 
@@ -549,7 +549,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	@Override
 	public Map<String, Object> plan(Map<String, Object> body, String planType) throws Exception {
 		checkPlanType(planType);
-		final Set<String> subjectCodes = Set.of("KOR", "ENG", "MATH");
+		final Set<String> subjectCodes = Set.of("KOREAN", "ENGLISH", "MATH");
 		final int maxItems = 30;     // 한 과목 항목 상한
 		final int maxWish = 2000;    // 바라는 점 글자 상한
 
@@ -805,7 +805,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	public Map<String, Object> labelItems(Map<String, Object> body, String planType) throws Exception {
 		checkPlanType(planType);
 		String subject = String.valueOf(body.get("subject"));
-		if (!Set.of("KOR", "ENG", "MATH").contains(subject)) {
+		if (!Set.of("KOREAN", "ENGLISH", "MATH").contains(subject)) {
 			throw new IllegalArgumentException("과목 코드가 올바르지 않습니다: " + subject);
 		}
 
@@ -864,7 +864,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		}
 	}
 	
-	private static final Map<String, String> SUBJECT_NAME = Map.of("KOR", "국어", "ENG", "영어", "MATH", "수학");
+	private static final Map<String, String> SUBJECT_NAME = Map.of("KOREAN", "국어", "ENGLISH", "영어", "MATH", "수학");
 
 	static String text(Object o) {
 		return o == null ? "" : String.valueOf(o).trim();
@@ -1527,7 +1527,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	
 	private static final Set<String> ISSUE_KINDS = Set.of("EXAM_SCHEDULE", "OFF_DAYS", "TIME_SHORT", "OVERLAP", "UNBOUGHT", "LECTURE_TIME");
 
-	/** 5-B: 코드가 찾아 둔 확인할 점(kind, facts)을 카드 제목과 설명으로 바꾼다. body: { subjects: ["KOR", ...], issues: [{kind, facts}] } */
+	/** 5-B: 코드가 찾아 둔 확인할 점(kind, facts)을 카드 제목과 설명으로 바꾼다. body: { subjects: ["KOREAN", ...], issues: [{kind, facts}] } */
 	@Override
 	public Map<String, Object> describeIssues(Map<String, Object> body, String planType) throws Exception {
 		checkPlanType(planType);
@@ -1676,7 +1676,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			jokboResult = made.info;
 		} catch (Exception e) {
 			System.out.println("[jokbo] 제안을 기다리다 그만둠: " + e);
-			jokboResult = PlanJokboService.notUsed("FAIL", 0).info;
+			jokboResult = PlanJokboServiceImpl.notUsed("FAIL", 0).info;
 		}
 
 		// 2-3) 정시 약점 제안 추가
@@ -3242,8 +3242,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					.aiSummary(req.get("aiSummary") == null ? null : text(req.get("aiSummary")))
 					.excludedDates(json(excluded))
 					.appliedData(appliedDataOf(req.get("appliedData"), planType))
-					.korSubjectPlan(spByCode.get("KOR"))
-					.engSubjectPlan(spByCode.get("ENG"))
+					.korSubjectPlan(spByCode.get("KOREAN"))
+					.engSubjectPlan(spByCode.get("ENGLISH"))
 					.mathSubjectPlan(spByCode.get("MATH"))
 					.build();
 			plan = planRepository.save(plan);
