@@ -62,6 +62,33 @@ public class JokboQueryRepository {
 		// 내가 올린 족보는 목록에서 뺌 - 남이 올린 것만 (내 건 "내가 올린 족보" 탭에서 봄)
 		condition = condition.and(jokbo.member.memberId.ne(member.getMemberId()));
 		
+		// 중복 족보 중 가장 오래된 것만 조회
+		QJokbo oldJokbo = new QJokbo("oldJokbo");
+		
+		BooleanExpression duplicateCondition = 
+				oldJokbo.school.schoolId.eq(jokbo.school.schoolId)
+				.and(oldJokbo.year.eq(jokbo.year))
+				.and(oldJokbo.examType.eq(jokbo.examType))
+				.and(oldJokbo.semester.eq(jokbo.semester))
+				.and(oldJokbo.grade.eq(jokbo.grade))
+				.and(oldJokbo.subjectCode.eq(jokbo.subjectCode))
+				.and(oldJokbo.status.eq("APPROVED"))
+				
+				// 내가 올린 족보는 중복 비교에서 제외
+				.and(oldJokbo.member.memberId.ne(member.getMemberId()))
+				// 더 오래된 족보 있으면 현재 족보 제외
+				.and(oldJokbo.createdAt.lt(jokbo.createdAt)
+						.or(oldJokbo.createdAt.eq(jokbo.createdAt)
+							.and(oldJokbo.jokboId.lt(jokbo.jokboId))));
+		
+		// 더 오래된 중복 족보 존재하면 현재 족보 제외
+		condition = condition.and(
+				jpaQueryFactory
+					.selectOne()
+					.from(oldJokbo)
+					.where(duplicateCondition)
+					.notExists());
+				
 		// 내 학교를 선택한 경우
 		if(mySchool) {
 			// 회원의 학교 정보가 없으면 빈 페이지
