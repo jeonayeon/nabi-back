@@ -108,13 +108,13 @@ public class PlanServiceImpl implements PlanService {
 
 		// 과목 플랜 id → 과목 코드 (없는 과목은 넣지 않는다)
 		Map<Long, String> subjectOf = new HashMap<>();
-		if (activePlan.getKorSubjectPlanId() != null) subjectOf.put(activePlan.getKorSubjectPlanId(), "KOR");
-		if (activePlan.getEngSubjectPlanId() != null) subjectOf.put(activePlan.getEngSubjectPlanId(), "ENG");
+		if (activePlan.getKorSubjectPlanId() != null) subjectOf.put(activePlan.getKorSubjectPlanId(), "KOREAN");
+		if (activePlan.getEngSubjectPlanId() != null) subjectOf.put(activePlan.getEngSubjectPlanId(), "ENGLISH");
 		if (activePlan.getMathSubjectPlanId() != null) subjectOf.put(activePlan.getMathSubjectPlanId(), "MATH");
 		// 이 플랜의 과목 (할 일 추가 팝업의 과목 칩): 국영수 순
 		List<String> subjects = new ArrayList<>();
-		if (activePlan.getKorSubjectPlanId() != null) subjects.add("KOR");
-		if (activePlan.getEngSubjectPlanId() != null) subjects.add("ENG");
+		if (activePlan.getKorSubjectPlanId() != null) subjects.add("KOREAN");
+		if (activePlan.getEngSubjectPlanId() != null) subjects.add("ENGLISH");
 		if (activePlan.getMathSubjectPlanId() != null) subjects.add("MATH");
 		result.put("subjects", subjects);
 
@@ -250,8 +250,8 @@ public class PlanServiceImpl implements PlanService {
 				.orElseThrow(() -> new IllegalArgumentException("플랜이 없습니다: " + planId))
 				.toDto();
 		Map<Long, String> subjectOf = new HashMap<>();
-		if (planDto.getKorSubjectPlanId() != null) subjectOf.put(planDto.getKorSubjectPlanId(), "KOR");
-		if (planDto.getEngSubjectPlanId() != null) subjectOf.put(planDto.getEngSubjectPlanId(), "ENG");
+		if (planDto.getKorSubjectPlanId() != null) subjectOf.put(planDto.getKorSubjectPlanId(), "KOREAN");
+		if (planDto.getEngSubjectPlanId() != null) subjectOf.put(planDto.getEngSubjectPlanId(), "ENGLISH");
 		if (planDto.getMathSubjectPlanId() != null) subjectOf.put(planDto.getMathSubjectPlanId(), "MATH");
 
 		// 같은 날 할 일: 이 할 일의 날짜 기준 (오늘 기준이 아님)
@@ -314,8 +314,8 @@ public class PlanServiceImpl implements PlanService {
 
 		// 과목: 이 플랜에 있는 과목만
 		String subject = body.get("subject") == null ? "" : String.valueOf(body.get("subject"));
-		SubjectPlan subjectPlan = "KOR".equals(subject) ? plan.getKorSubjectPlan()
-				: "ENG".equals(subject) ? plan.getEngSubjectPlan()
+		SubjectPlan subjectPlan = "KOREAN".equals(subject) ? plan.getKorSubjectPlan()
+				: "ENGLISH".equals(subject) ? plan.getEngSubjectPlan()
 				: "MATH".equals(subject) ? plan.getMathSubjectPlan()
 				: null;
 		if (subjectPlan == null) throw new IllegalArgumentException("이 플랜에 없는 과목입니다: " + subject);

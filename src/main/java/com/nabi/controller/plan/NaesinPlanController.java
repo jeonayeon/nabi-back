@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.plan.PlanJokboService;
 import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanRoadmapService;
 import com.nabi.service.plan.PlanService;
 
 @RestController
@@ -31,6 +32,9 @@ public class NaesinPlanController {
 	
 	@Autowired
 	private PlanJokboService planJokboService;
+
+	@Autowired
+	private PlanRoadmapService planRoadmapService;
 	
 	@GetMapping("/naesinPlaner/week")
 	public ResponseEntity<Map<String, Object>> week(
@@ -128,6 +132,17 @@ public class NaesinPlanController {
 		}
 	}
 	
+	/** 만들기 1단계 "입시 로드맵 목표 반영": 수시 로드맵의 목표 학교 · 과목별 안내 · 지금 내신 등급 */
+	@GetMapping("/naesinPlaner/make/roadmap")
+	public ResponseEntity<Map<String, Object>> makeRoadmap(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		try {
+			return ResponseEntity.ok(planRoadmapService.goalInfo(principalDetails.getMember().getMemberId(), "NAESIN"));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
 	@PostMapping("/naesinPlaner/fill")
 	public ResponseEntity<Map<String, Object>> naesinPlanerFill (@RequestBody Map<String, Object> data){
 		try {

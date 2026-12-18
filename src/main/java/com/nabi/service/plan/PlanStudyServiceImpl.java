@@ -222,7 +222,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 		// 유사 문제: 카드에 붙여 둔 틀린 문제와 같은 함정의 새 문제를 만든다 (저장할 때 origin은 그대로 EXAMPLE)
 		boolean similar = card.get("sources") instanceof List && !((List<?>) card.get("sources")).isEmpty();
 		py.put("purpose", similar ? "SIMILAR" : ORIGIN_EXAMPLE);
-		if (similar) py.put("sourceProblems", PlanSimilarService.forAi((List<Map<String, Object>>) card.get("sources")));
+		if (similar) py.put("sourceProblems", PlanSimilarServiceImpl.forAi((List<Map<String, Object>>) card.get("sources")));
 		py.put("count", 5);
 		py.put("trapNames", traps);
 		py.put("conceptBrief", brief);

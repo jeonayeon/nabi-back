@@ -71,8 +71,8 @@ public class PlanWeekCheckServiceImpl implements PlanWeekCheckService {
 	private String testToday;
 
 	private static final ObjectMapper OM = new ObjectMapper();
-	private static final List<String> SUBJECT_ORDER = List.of("KOR", "ENG", "MATH");
-	private static final Map<String, String> SUBJECT_NAME = Map.of("KOR", "국어", "ENG", "영어", "MATH", "수학");
+	private static final List<String> SUBJECT_ORDER = List.of("KOREAN", "ENGLISH", "MATH");
+	private static final Map<String, String> SUBJECT_NAME = Map.of("KOREAN", "국어", "ENGLISH", "영어", "MATH", "수학");
 	private static final String[] WEEKDAY_KO = { "월", "화", "수", "목", "금", "토", "일" };
 
 	private static final int MAX_ITEMS_PER_SUBJECT = 3;   // 과목마다 AI에게 보내는 진도 항목 수 (변화가 큰 순)
@@ -136,8 +136,8 @@ public class PlanWeekCheckServiceImpl implements PlanWeekCheckService {
 	/** 과목 플랜 id → 과목 코드 (국영수 순, 없는 과목은 빠진다) */
 	private static Map<Long, String> subjectOf(Plan plan) {
 		Map<Long, String> m = new LinkedHashMap<>();
-		if (plan.getKorSubjectPlan() != null) m.put(plan.getKorSubjectPlan().getSubjectPlanId(), "KOR");
-		if (plan.getEngSubjectPlan() != null) m.put(plan.getEngSubjectPlan().getSubjectPlanId(), "ENG");
+		if (plan.getKorSubjectPlan() != null) m.put(plan.getKorSubjectPlan().getSubjectPlanId(), "KOREAN");
+		if (plan.getEngSubjectPlan() != null) m.put(plan.getEngSubjectPlan().getSubjectPlanId(), "ENGLISH");
 		if (plan.getMathSubjectPlan() != null) m.put(plan.getMathSubjectPlan().getSubjectPlanId(), "MATH");
 		return m;
 	}
