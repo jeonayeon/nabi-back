@@ -141,12 +141,13 @@ public class ConsultStatsController {
 			@RequestParam("majorName") String majorName) {
 		try {
 			Long memberId = principal.getMember().getMemberId();
-			return ResponseEntity.ok(consultStatsService.statsTrend(memberId, admType, univName, majorName));
+			// 서비스 순서 그대로: 대학 → 학과 → 전형
+			return ResponseEntity.ok(consultStatsService.statsTrend(memberId, univName, majorName, admType));
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(e.getMessage());
 		}
-	} 		
+	}		
 	
 	// 통계 화면 처음 기준 (목표 화면 값)
 	@GetMapping("/consult/stats/goal")

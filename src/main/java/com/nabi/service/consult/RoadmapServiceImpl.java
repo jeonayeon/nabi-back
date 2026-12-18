@@ -2,12 +2,15 @@ package com.nabi.service.consult;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -17,11 +20,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.entity.AdmissionResult;
 import com.nabi.entity.Consult;
 import com.nabi.entity.ConsultMessage;
 import com.nabi.entity.ConsultSummary;
+import com.nabi.entity.Goal;
 import com.nabi.entity.Member;
 import com.nabi.entity.MockScore;
 import com.nabi.entity.MockScoreArea;
@@ -31,6 +36,7 @@ import com.nabi.repository.AdmissionResultRepository;
 import com.nabi.repository.ConsultMessageRepository;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.ConsultSummaryRepository;
+import com.nabi.repository.GoalRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.MockScoreAreaRepository;
 import com.nabi.repository.MockScoreRepository;
@@ -42,8 +48,9 @@ import com.nabi.service.aiLog.AiLogService;
  * 입시 로드맵 (수시 · 정시)
  * - 수시: 목표 = 학교마다 필요한 내신 등급 (작을수록 좋음), 그래프 = 학기별 내신
  * - 정시: 목표 = 학교마다 필요한 백분위 (클수록 좋음), 그래프 = 모의고사별 평균 백분위
- * - 학기별 할 일은 파이썬(LLM)이 만들고, 학교마다 따로 만들어서 content.plans에 저장
- *   (처음엔 기준 학교 것만, 다른 학교는 화면에서 누를 때 roadmapPlan으로 만듦)
+ * - 학기별 할 일은 파이썬(LLM)이 로드맵 만들 때 한 번만 만들고 고정 (content.semesters)
+ *   기준은 특정 학교가 아니라 희망 학과 · 전형 종류 (content.planFocus) - 학교를 눌러도 할 일은 같고, 숫자 목표만 화면이 학교마다 계산
+ *   (roadmapPlan은 예전 화면용으로 남겨 둠 - 지금 화면은 안 부름)
  */
 @Service
 @Transactional
@@ -67,6 +74,8 @@ public class RoadmapServiceImpl implements RoadmapService {
 	private MockScoreAreaRepository mockScoreAreaRepository;
 	@Autowired
 	private MemberRepository memberRepository;
+	@Autowired
+	private GoalRepository goalRepository;
 	@Autowired
 	private ObjectMapper objectMapper;
 	@Autowired
@@ -212,12 +221,29 @@ public class RoadmapServiceImpl implements RoadmapService {
 	}
 	
 	// 지금 학기 - 회원 학년 + 달 (3~8월 1학기, 9~2월 2학기)
+	// 회원 학년이 진급 반영 안 돼 있을 수 있어서, 등록한 내신의 마지막 학기보다 앞이면 그 학기를 씀
 	private String nowSem(Long memberId) throws Exception {
 		Member member = memberRepository.findById(memberId).orElseThrow(() -> new Exception("회원 없음"));
-		if(member.getGrade() == null) return null;
-		int month = LocalDate.now().getMonthValue();
-		int semester = (month >= 3 && month <= 8) ? 1 : 2;
-		return member.getGrade() + "-" + semester;
+		
+		// 1. 회원 학년 + 달
+		String byGrade = null;
+		if(member.getGrade() != null) {
+			int month = LocalDate.now().getMonthValue();
+			int semester = (month >= 3 && month <= 8) ? 1 : 2;
+			byGrade = member.getGrade() + "-" + semester;
+		}
+		
+		// 2. 등록한 내신의 마지막 학기 (semesterMap은 학기 순서대로라 마지막 키가 가장 늦은 학기)
+		String byScore = null;
+		for(String sem : semesterMap(schoolScoreRepository.findByMember_MemberIdIn(Collections.singletonList(memberId))).keySet()) {
+			byScore = sem;
+		}
+		
+		// 3. 둘 중 더 늦은 학기
+		if(byGrade == null) return byScore;
+		if(byScore == null) return byGrade;
+		List<String> order = Arrays.asList(SEMESTERS);
+		return order.indexOf(byScore) > order.indexOf(byGrade) ? byScore : byGrade;
 	}
 
 	// 로드맵 만들기
@@ -250,6 +276,23 @@ public class RoadmapServiceImpl implements RoadmapService {
 			for(Object o : objectMapper.readValue(s.getUnivVerdict(), List.class)) {
 				targets.add(new HashMap<>((Map<String, Object>) o));
 			}
+		}
+		
+		// 2-1. 마이페이지 목표 학교만 남김 - 상담에서 같이 이야기한 다른 학교는 뺌
+		//      목표를 아직 안 정했으면 상담 학교 그대로
+		List<Map<String, String>> goals = goalUnivs(memberId);
+		if(!goals.isEmpty()) {
+			List<Map<String, Object>> onlyGoal = new ArrayList<>();
+			for(Map<String, Object> t : targets) {
+				for(Map<String, String> g : goals) {
+					if(same(g.get("univ"), t.get("univ")) && same(g.get("major"), t.get("major"))) {
+						onlyGoal.add(t);
+						break;
+					}
+				}
+			}
+			if(onlyGoal.isEmpty()) throw new Exception("고른 상담에 목표 학교가 없어요 · 마이페이지 › 목표에서 학교를 확인해 주세요");
+			targets = onlyGoal;
 		}
 		
 		// 3. 학교마다 목표 점수
@@ -309,11 +352,11 @@ public class RoadmapServiceImpl implements RoadmapService {
 			}
 		}
 		
-		// 5. 학기별 할 일 - 기준 학교 하나만 먼저 만듦 (기준이 없으면 첫 학교)
-		//    다른 학교는 화면에서 누를 때 roadmapPlan이 만듦 → 안 누른 학교는 비용 0
+		// 5. 학기별 할 일 - 한 번만 만들고 고정 (어느 학교를 눌러도 같은 할 일, 숫자 목표는 화면이 학교마다 계산)
+		//    기준은 특정 학교가 아니라 희망 학과 · 전형 종류 · 가장 도전적인 판정 · 최저 유무
 		if(targets.isEmpty()) throw new Exception("고른 상담에 판정 학교가 없어요");
-		int focusIdx = baseIdx >= 0 ? baseIdx : 0;
-		List<Object> plan = callPlan(memberId, type, targets, focusIdx, summaries);
+		Map<String, Object> focus = planFocus(targets);
+		List<Object> plan = callPlan(memberId, type, targets, focus, summaries);
 		
 		// 6. 이전 지금 버전 → 기록으로 (먼저 반영해야 지금 버전 중복 오류 안 남)
 		for(Roadmap r : roadmapRepository.findByMember_MemberIdAndTypeOrderByCreatedAtDesc(memberId, type)) {
@@ -322,18 +365,14 @@ public class RoadmapServiceImpl implements RoadmapService {
 		roadmapRepository.flush();
 		
 		// 7. 새 버전 저장
-		// plans: {"학교 번호": 학기별 할 일} - 누른 학교가 늘어날 때마다 추가됨
-		Map<String, Object> plans = new HashMap<>();
-		plans.put(String.valueOf(focusIdx), plan);
-		
 		Map<String, Object> content = new HashMap<>();
 		content.put("targets", targets);
 		content.put("baseIdx", baseIdx);
-		content.put("semesters", plan); // 처음 보여줄 것 (예전 버전 화면과 같은 자리)
-		content.put("plans", plans);
+		content.put("semesters", plan);     // 학기별 할 일 - 고정
+		content.put("planFocus", focus);    // 할 일을 만든 기준 (학과 · 전형 종류) - 화면 제목 줄에 씀
 		
 		// 목록에 보일 대표 학교 글자 (DB 칸이 300자)
-		Map<String, Object> base = targets.get(focusIdx);
+		Map<String, Object> base = targets.get(baseIdx >= 0 ? baseIdx : 0);
 		String targetText = base.get("univ") + " " + base.get("major");
 		if(targetText.length() > 300) targetText = targetText.substring(0, 300);
 		
@@ -381,7 +420,7 @@ public class RoadmapServiceImpl implements RoadmapService {
 		}
 
 		// 3. 이 학교 기준으로 만들고 이 버전에 추가 저장
-		List<Object> plan = callPlan(memberId, roadmap.getType(), targets, idx, summaries);
+		List<Object> plan = callPlan(memberId, roadmap.getType(), targets, targets.get(idx), summaries);
 		plans.put(key, plan);
 		content.put("plans", plans);
 		roadmap.setContent(objectMapper.writeValueAsString(content)); // save 없이 트랜잭션 끝날 때 UPDATE
@@ -402,9 +441,10 @@ public class RoadmapServiceImpl implements RoadmapService {
 		return sm;
 	}
 	
-	// 학교 하나 기준 학기별 할 일 - 지금 학기부터 3-2까지, 파이썬이 만듦
+	// 학기별 할 일 - 지금 학기부터 3-2까지, 파이썬이 만듦
+	// focusTarget: 할 일 기준 (로드맵 만들기는 planFocus의 학과 · 계열 기준, 예전 roadmapPlan은 학교 한 줄)
 	private List<Object> callPlan(Long memberId, String type, List<Map<String, Object>> targets,
-			int focusIdx, List<Map<String, Object>> summaries) throws Exception {
+			Map<String, Object> focusTarget, List<Map<String, Object>> summaries) throws Exception {
 		// 남은 학기 - 지금 학기부터 3-2까지 (학년이 없으면 전부)
 		String now = nowSem(memberId);
 		List<Map<String, Object>> sems = new ArrayList<>();
@@ -427,7 +467,7 @@ public class RoadmapServiceImpl implements RoadmapService {
 		pyBody.put("actual", semesterMap(schoolScoreRepository.findByMember_MemberIdIn(Collections.singletonList(memberId))));
 		pyBody.put("mocks", "JEONGSI".equals(type) ? mockList(memberId) : new ArrayList<>());
 		pyBody.put("targets", targets);
-		pyBody.put("focusTarget", targets.get(focusIdx)); // 이 학교 기준으로 할 일을 씀
+		pyBody.put("focusTarget", focusTarget); // 이 기준으로 할 일을 씀
 		pyBody.put("summaries", summaries);
 		
 		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION",
@@ -527,6 +567,50 @@ public class RoadmapServiceImpl implements RoadmapService {
 		return round1(nums.get(0));
 	}
 	
+	// 할 일 기준 - 특정 학교가 아니라 희망 학과 · 계열
+	// major: 가장 많이 나온 학과 / method: 고른 전형 종류 / verdict: 가장 도전적인 판정 / minRule: 확인된 최저 모음 (없으면 "없음")
+	// univ는 "공통"으로 둬서 할 일에 특정 학교 이름이 안 들어가게
+	private Map<String, Object> planFocus(List<Map<String, Object>> targets) {
+		Map<String, Integer> majorCnt = new LinkedHashMap<>(); // 학과 → 나온 횟수 (나온 순서 유지)
+		Set<String> tracks = new LinkedHashSet<>();            // 전형 종류 (학생부교과 · 학생부종합 · 논술)
+		List<String> mins = new ArrayList<>();                 // 최저 기준 - 겹치는 건 한 번만
+		for(Map<String, Object> t : targets) {
+			majorCnt.merge(String.valueOf(t.get("major")), 1, Integer::sum);
+			String adm = admTypeOf(String.valueOf(t.get("method")));
+			if(adm != null) tracks.add(adm);
+			String rule = t.get("minRule") == null ? "" : t.get("minRule").toString();
+			if(!rule.isEmpty() && !"없음".equals(rule) && !rule.contains("확인 필요") && !mins.contains(rule)) mins.add(rule);
+		}
+		// 가장 많이 나온 학과 (같으면 먼저 나온 학과)
+		String major = null;
+		int max = 0;
+		for(Map.Entry<String, Integer> e : majorCnt.entrySet()) {
+			if(e.getValue() > max) { major = e.getKey(); max = e.getValue(); }
+		}
+
+		Map<String, Object> f = new HashMap<>();
+		f.put("univ", "목표 학교 공통 (특정 학교 기준 아님)");
+		f.put("major", major);
+		f.put("majors", new ArrayList<>(majorCnt.keySet()));   // 목표 학과 전체
+		f.put("method", String.join(" · ", tracks));
+		f.put("verdict", targets.get(hardestIdx(targets)).get("verdict"));
+		f.put("minRule", mins.isEmpty() ? "없음" : String.join(" / ", mins));
+		return f;
+	}
+	
+	// 가장 도전적인 판정의 학교 번호 (상향 > 소신 > 적정 > 안정), 같으면 앞 학교
+	private int hardestIdx(List<Map<String, Object>> targets) {
+		List<String> order = Arrays.asList("안정", "적정", "소신", "상향");
+		int idx = 0;
+		for(int i = 1; i < targets.size(); i++) {
+			if(order.indexOf(String.valueOf(targets.get(i).get("verdict")))
+					> order.indexOf(String.valueOf(targets.get(idx).get("verdict")))) {
+				idx = i;
+			}
+		}
+		return idx;
+	}
+	
 	// 판정 표의 전형 이름 → 합격 결과에 저장된 전형 글자
 	private String admTypeOf(String method) {
 		if(method.contains("교과")) return "학생부교과";
@@ -552,6 +636,13 @@ public class RoadmapServiceImpl implements RoadmapService {
 	}
 	
 	// 공백 빼고 같은 글자인지 ("건국대학교" = "건국 대학교")
+	// 내 목표 학교 - goal.univ JSON: [{"univ":"건국대학교","major":"컴퓨터공학부"}, ...]
+	private List<Map<String, String>> goalUnivs(Long memberId) throws Exception {
+		Optional<Goal> goal = goalRepository.findById(memberId);
+		if(!goal.isPresent() || goal.get().getUniv() == null) return new ArrayList<>();
+		return objectMapper.readValue(goal.get().getUniv(), new TypeReference<List<Map<String, String>>>() {});
+	}
+	
 	private boolean same(Object a, Object b) {
 		if(a == null || b == null) return false;
 		return a.toString().replace(" ", "").equals(b.toString().replace(" ", ""));
