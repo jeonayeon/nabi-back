@@ -94,6 +94,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	@Autowired
 	private PlanJokboService planJokboService;
 
+	// 로드맵 목표 (확정 때 목표 학교 · 목표 등급 저장)
+	@Autowired
+	private PlanRoadmapService planRoadmapService;
+
 	@Autowired
 	private PlanWeakService planWeakService;
 
@@ -741,7 +745,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	private static final int MAX_PLAN_NAME = 200;   // plan.name VARCHAR(200)
 
 	/** 종류별로 저장하는 반영 데이터 키. 팀원 데이터 형식이 정해지기 전이라 반영/미반영만 저장한다 */
-	// TODO 목표 등급(로드맵)과 약점을 비율 계산(/ratio)이나 AI 요청에 넣는 방법은 정의서가 나오면 정한다
+	// 로드맵 목표 값(목표 학교 · 목표 등급)은 여기 말고 plan.roadmap_id · grade_target, subject_plan.target_grade에 저장한다 (PlanRoadmapService)
+	// 목표 등급은 1단계에서 받은 지금·목표 등급을 비율 제안(/ratio) 입력에 넣는다. TODO 약점을 AI 요청에 넣는 방법은 정의서가 나오면 정한다
 	private static final Map<String, List<String>> APPLIED_KEYS = Map.of(
 	        "NAESIN", List.of("roadmap", "jokbo", "goalGrade", "levelTest"),
 	        "JEONGSI", List.of("roadmap", "weakness", "goalGrade", "levelTest"));
@@ -3168,6 +3173,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			        (List<Map<String, Object>>) body.get("subjects");
 			LocalDate start = null, end = null;
 			Map<String, Integer> ratio = new LinkedHashMap<>();
+			// 로드맵 목표: 1단계에서 고른 목표 학교와 목표 등급 (로드맵 반영을 끄면 null, 저장하지 않는다)
+			PlanRoadmapService.Goal goal = planRoadmapService.goalOf(req, memberId, planType);
 	 
 			// 1) 과목별 플랜 + 학습 항목. 항목 id는 할 일의 묶음(study_group_id)으로 쓴다
 			Map<String, SubjectPlan> spByCode = new LinkedHashMap<>();
@@ -3182,6 +3189,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	 
 				SubjectPlan sp = subjectPlanRepository.save(SubjectPlan.builder()
 						.subjectCode(Subject.builder().subjectCode(code).build())
+						.targetGrade(goal == null ? null : goal.subjects.get(code))
 						.milestones(json(s.get("sections")))
 						.build());
 				spByCode.put(code, sp);
@@ -3224,6 +3232,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					.startDate(start)
 					.endDate(end)
 					.endExam(req.get("endExamId") == null ? null : ExamSchedule.builder().scheduleId(((Number) req.get("endExamId")).longValue()).build())
+					.roadmap(goal == null ? null : goal.roadmap)
+					.gradeTarget(goal == null ? null : goal.gradeTarget)
 					.monMinutes(intOf(dm.get("월"))).tueMinutes(intOf(dm.get("화"))).wedMinutes(intOf(dm.get("수")))
 					.thuMinutes(intOf(dm.get("목"))).friMinutes(intOf(dm.get("금")))
 					.satMinutes(intOf(dm.get("토"))).sunMinutes(intOf(dm.get("일")))

@@ -17,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanRoadmapService;
 import com.nabi.service.plan.PlanService;
 
 /**
@@ -33,6 +34,9 @@ public class JeongsiPlanController {
 
 	@Autowired
 	private PlanMakeService planMakeService;
+
+	@Autowired
+	private PlanRoadmapService planRoadmapService;
 
 	/* ---------- 조회 ---------- */
 
@@ -89,6 +93,17 @@ public class JeongsiPlanController {
 		try {
 			return ResponseEntity.ok(planMakeService.getExamList(princpalDetails.getMember().getMemberId(), PLAN_TYPE));
 		}catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	/** 만들기 1단계 "입시 로드맵 목표 반영": 정시 로드맵의 목표 학교 · 과목별 안내 · 지금 모의고사 등급 */
+	@GetMapping("/jeongsiPlaner/make/roadmap")
+	public ResponseEntity<Map<String, Object>> makeRoadmap(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		try {
+			return ResponseEntity.ok(planRoadmapService.goalInfo(principalDetails.getMember().getMemberId(), PLAN_TYPE));
+		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
