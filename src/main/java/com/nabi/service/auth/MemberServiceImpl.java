@@ -11,20 +11,24 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.MembershipUserDto;
 import com.nabi.dto.NotificationDto;
 import com.nabi.dto.SchoolDto;
 import com.nabi.entity.EmailVerification;
 import com.nabi.entity.Member;
+import com.nabi.entity.MembershipUser;
 import com.nabi.entity.Notification;
 import com.nabi.entity.School;
 import com.nabi.repository.EmailVerificationRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.repository.MembershipUserRepository;
 import com.nabi.repository.NotificationRepository;
 import com.nabi.repository.SchoolRepository;
 import com.nabi.repository.fcm.FCMRepository;
@@ -63,6 +67,9 @@ public class MemberServiceImpl implements MemberService {
     private FirebaseMessaging firebaseMessaging;
     
 
+    // 추가
+    @Autowired
+    private MembershipUserRepository membershipUserRepository;
 	
 	
 	
@@ -327,5 +334,15 @@ public class MemberServiceImpl implements MemberService {
 		member.setWithdrawnAt(LocalDateTime.now());
 		
 		memberRepository.save(member);
+	}
+
+	
+	
+	// 추가
+	@Override
+	@Transactional(readOnly = true)
+	public MembershipUserDto membershipUser(Long memberId) {
+	    MembershipUser membershipUser = membershipUserRepository.findByMember_MemberId(memberId);
+	    return membershipUser == null ? null : membershipUser.toDto();
 	}
 }

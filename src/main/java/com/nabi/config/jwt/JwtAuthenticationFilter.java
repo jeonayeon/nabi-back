@@ -1,6 +1,7 @@
 package com.nabi.config.jwt;
 
 import java.io.IOException;
+import java.util.Map;
 
 import javax.servlet.FilterChain;
 import javax.servlet.ServletException;
@@ -15,7 +16,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.nabi.auth.PrincipalDetails;
+import com.nabi.dto.MembershipUserDto;
 import com.nabi.entity.Member;
+import com.nabi.service.auth.MemberService;
 
 
 
@@ -28,11 +31,15 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
 	private JWTToken jwtToken = new JWTToken(); 
 	
+	// 추가
+	private final MemberService memberService;
 	
 	
 	// 생성자
-	public JwtAuthenticationFilter(AuthenticationManager authenticationManager) {
+	public JwtAuthenticationFilter(AuthenticationManager authenticationManager, MemberService memberService) {
 		super(authenticationManager);
+        this.memberService = memberService;
+
 		setFilterProcessesUrl("/login"); // 로그인 요청을 받을 URL 지정
 	}
 
@@ -70,6 +77,8 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 		
 		//   3) 사용자 정보를 Body에 담아 보낸다 (단, 비밀번호는 꼭 제거)
 		Member member = principalDetails.getMember();
+		MembershipUserDto membershipUser = memberService.membershipUser(member.getMemberId());
+		
 		
 		//      이때, 탈퇴한 회원(status=="UNACTIVE")이면 토큰발급을 거부한다!
 		if ("UNACTIVE".equals(member.getStatus())) {
@@ -79,10 +88,33 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 		}
 		
 		member.setPasswordHash("");
+
 		
+		// 추가
 		ObjectMapper objectMapper = new ObjectMapper();
 		objectMapper.registerModule(new JavaTimeModule());
-		response.getWriter().write(objectMapper.writeValueAsString(member));
+
+		Map<String, Object> result = objectMapper.convertValue(member, Map.class);
+		result.put("membershipUser", membershipUser);
+
+	//	이런 형태 {
+	//			  "memberId": 1,
+	//			  "name": "홍길동",
+	//			  "profileImg": "abc.jpg",
+	//			  "role": "USER",
+	//			  "loginId": "hong123",
+	//
+	//			  "membershipUser": {
+	//			    "membershipUserId": 5,
+	//			    "status": "ACTIVE",
+	//			    "startAt": "2026-01-01T00:00:00",
+	//			    "membershipPrice": 9900
+	//			  }
+	//			}
+		
+		
+		
+		response.getWriter().write(objectMapper.writeValueAsString(result));
 		
 	}
 	

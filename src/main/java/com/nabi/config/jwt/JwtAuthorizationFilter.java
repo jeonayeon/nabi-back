@@ -23,6 +23,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.entity.Member;
 import com.nabi.repository.MemberRepository;
+import com.nabi.service.auth.MemberService;
 
 
 
@@ -36,11 +37,13 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 
 	private MemberRepository memberRepository;
 
+	private MemberService memberService;
 	
 	// 1. 생성자
-	public JwtAuthorizationFilter(AuthenticationManager authenticationManager, MemberRepository memberRepository) {
+	public JwtAuthorizationFilter(AuthenticationManager authenticationManager, MemberRepository memberRepository, MemberService memberService) {
 		super(authenticationManager);
 		this.memberRepository = memberRepository;
+		this.memberService = memberService;  
 	}
 	
 	
@@ -227,6 +230,15 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 					return;
 				}
 				
+				Member member = omember.get();
+				
+				//   이때, 탈퇴한 회원(status=="UNACTIVE")이면 토큰 발급을 거부한다!
+				if ("UNACTIVE".equals(member.getStatus())) {
+					response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+					response.getWriter().write("{\"error\":\"withdrawn\"}");
+					return;
+				}
+				
 				// temp_token도 무효화
 				ResponseCookie tempTokenCookie = ResponseCookie.from("temp_token", "")
 						.httpOnly(true)
@@ -241,7 +253,6 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 				createAllToken(response, username);
 			
 				// 비밀번호 리셋
-				Member member = omember.get();
 				member.setPasswordHash("");
 				
 			    // 사용자 정보 바디에 담아서 보냄
@@ -255,6 +266,3 @@ public class JwtAuthorizationFilter extends BasicAuthenticationFilter {
 			}
 		}
 	}
-	
-
-

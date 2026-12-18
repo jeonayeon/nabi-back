@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.MembershipUserDto;
 import com.nabi.dto.NotificationDto;
 import com.nabi.dto.SchoolDto;
 
@@ -34,4 +35,8 @@ public interface MemberService {
 
 	// 5. 회원 탈퇴
 	void withdraw(Long memberId, String withdrawReason) throws Exception;
+	
+	
+	// 추가
+	MembershipUserDto membershipUser(Long memberId);
 }

@@ -3,6 +3,7 @@ package com.nabi.config;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -21,7 +22,7 @@ import com.nabi.config.jwt.JwtAuthorizationFilter;
 import com.nabi.config.oauth.OAuth2SuccessHandler;
 import com.nabi.config.oauth.PrincipalOAuth2UserService;
 import com.nabi.repository.MemberRepository;
-import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
+import com.nabi.service.auth.MemberService;
 
 
 // 8. SecurityConfig : 총 경비 규칙서, 지금까지 만든 모든 필터/핸들러/서비스를 한데 묶는 설정
@@ -44,6 +45,9 @@ public class SecurityConfig {
    @Autowired
    private OAuth2SuccessHandler oAuth2SuccessHandler;
 
+   @Autowired
+   @Lazy
+   private MemberService memberSerivce;
    
    
    
@@ -70,7 +74,7 @@ public class SecurityConfig {
         //   2) --- 일반 로그인 : formLogin이랑 httpBasic 끄고, 매표소(JwtAuthenticationFilter) 배치
         http.formLogin().disable()
            .httpBasic().disable()
-           .addFilterAt(new JwtAuthenticationFilter(authenticationManager), UsernamePasswordAuthenticationFilter.class);
+           .addFilterAt(new JwtAuthenticationFilter(authenticationManager, memberSerivce), UsernamePasswordAuthenticationFilter.class);
            
         //      --- 소셜 로그인 : OAuth2 설정 (카카오/네이버)
 		http.oauth2Login()
@@ -86,8 +90,9 @@ public class SecurityConfig {
 		// 3) 인가 규칙 : URL별 접근 권한 + JWT 인가 필터
 		http.addFilter(
 		        new JwtAuthorizationFilter(
-		            authenticationManager,
-		            memberRepository
+		        		authenticationManager,
+		                memberRepository,
+		                memberSerivce
 		        )
 		    )
 		    .authorizeRequests()
