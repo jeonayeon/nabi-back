@@ -23,6 +23,8 @@ import com.nabi.dto.grading.AiRetryGradingResultDto;
 import com.nabi.service.credit.CreditUsageService;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Objects;
+import java.text.Normalizer;
+import java.math.BigDecimal;
 
 @Slf4j
 @Service
@@ -163,14 +165,145 @@ public class WrongNoteRetryServiceImpl
     }
 
 	 // ========================================
-	 // 3. 단답형 재채점
+	 // 3. 단답형 자체 채점 (크레딧 차감 없음)
 	 // ========================================
 	 private WrongNoteRetryResponseDto gradeShortAnswer(
 	         RetryContext context
 	 ) {
 	
-	     return gradeWithAi(context);
+	     // 학생 제출 답안
+	     String studentAnswer =
+	             normalizeShortAnswer(context.getStudentAnswer());
+	
+	     // DB에 저장된 정답
+	     String correctAnswer =
+	             normalizeShortAnswer(context.getCorrectAnswer());
+	
+	     // 정답 정보 검증
+	     if (correctAnswer.isBlank()) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.CONFLICT,
+	                 "저장된 단답형 정답 정보가 없습니다."
+	         );
+	     }
+	
+	     // 기본 문자열 비교
+	     boolean isCorrect =
+	             correctAnswer.equals(studentAnswer);
+	
+	     // 수학 단답형 숫자 및 분수 동치 비교
+	     if (!isCorrect
+	             && "MATH".equals(context.getSubjectCode())) {
+	
+	         isCorrect = isSameMathNumber(
+	                 studentAnswer,
+	                 correctAnswer
+	         );
+	     }
+	
+	     // 채점 피드백
+	     String feedback = isCorrect
+	
+	             ? "정답입니다. 올바른 답안을 입력했습니다."
+	
+	             : "입력한 답안이 저장된 정답과 "
+	               + "일치하지 않습니다. "
+	               + "해설을 참고하여 다시 풀어보세요.";
+	
+	     // AI 요청 없이 재풀이 결과 DB 저장
+	     return wrongNoteRetryTransactionService.completeRetry(
+	             context,
+	             isCorrect,
+	             feedback
+	     );
 	 }
+	 
+	// ========================================
+	// 단답형 답안 정규화
+	// ========================================
+	private String normalizeShortAnswer(String answer) {
+
+	    if (answer == null) {
+	        return "";
+	    }
+
+	    return Normalizer.normalize(
+	            answer.strip(),
+	            Normalizer.Form.NFC
+	    );
+	}
+	
+	// ========================================
+	// 수학 단답형 숫자 및 분수 비교
+	// ========================================
+	private boolean isSameMathNumber(
+	        String studentAnswer,
+	        String correctAnswer
+	) {
+
+	    try {
+
+	        BigDecimal[] student = parseMathNumber(studentAnswer);
+	        BigDecimal[] correct = parseMathNumber(correctAnswer);
+
+	        if (student == null || correct == null) {
+	            return false;
+	        }
+
+	        // 분수의 교차 곱 비교
+	        return student[0].multiply(correct[1])
+	                .compareTo(
+	                    correct[0].multiply(student[1])
+	                ) == 0;
+
+	    } catch (NumberFormatException e) {
+
+	        return false;
+	    }
+	}
+	
+	// ========================================
+	// 숫자 또는 분수를 분자·분모로 변환
+	// ========================================
+	private BigDecimal[] parseMathNumber(String answer) {
+
+	    String[] parts = answer.split("/", -1);
+
+	    if (parts.length > 2) {
+	        return null;
+	    }
+
+	    String numeratorText = parts[0].trim();
+
+	    String denominatorText =
+	            parts.length == 2 ? parts[1].trim() : "1";
+
+	    String numberPattern =
+	            "[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)";
+
+	    if (!numeratorText.matches(numberPattern)
+	            || !denominatorText.matches(numberPattern)) {
+
+	        return null;
+	    }
+
+	    BigDecimal numerator =
+	            new BigDecimal(numeratorText);
+
+	    BigDecimal denominator =
+	            new BigDecimal(denominatorText);
+
+	    // 0으로 나누는 분수 차단
+	    if (denominator.compareTo(BigDecimal.ZERO) == 0) {
+	        return null;
+	    }
+
+	    return new BigDecimal[] {
+	            numerator,
+	            denominator
+	    };
+	}
 
 	// ========================================
 	// 4. 서술형 재채점

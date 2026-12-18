@@ -84,11 +84,11 @@ public class TodayStatisticsServiceImpl
         // ========================================
 
         List<Object[]> rows =
-            gradingResultRepository.findLearningStatistics(
-                memberId,
-                previousStart,
-                now
-            );
+    	    gradingResultRepository.findLearningStatisticsBySubject(
+    	        memberId,
+    	        previousStart,
+    	        now
+    	    );
 
 
         // 요일별 학습량
@@ -96,6 +96,15 @@ public class TodayStatisticsServiceImpl
         long[] currentDays = new long[7];
 
         long[] previousDays = new long[7];
+
+
+        // 이번 주 과목별 학습량
+
+        long[] koreanDays = new long[7];
+
+        long[] mathDays = new long[7];
+
+        long[] englishDays = new long[7];
 
 
         // 이번 주 전체 통계
@@ -131,7 +140,7 @@ public class TodayStatisticsServiceImpl
                 finishedAt.getDayOfWeek().getValue() - 1;
 
 
-            // 이번 주 기록
+         // 이번 주 기록
 
             if (!finishedAt.isBefore(currentStart)) {
 
@@ -140,6 +149,33 @@ public class TodayStatisticsServiceImpl
                 solvedCount += solved;
 
                 correctCount += correct;
+
+
+                // 과목별 풀이 문항 집계
+                String subjectCode = String.valueOf(row[3]);
+
+                switch (subjectCode) {
+
+                    case "KOR":
+                    case "KOREAN":
+
+                        koreanDays[dayIndex] += solved;
+                        break;
+
+                    case "MATH":
+
+                        mathDays[dayIndex] += solved;
+                        break;
+
+                    case "ENG":
+                    case "ENGLISH":
+
+                        englishDays[dayIndex] += solved;
+                        break;
+
+                    default:
+                        break;
+                }
 
             } else {
 
@@ -233,18 +269,24 @@ public class TodayStatisticsServiceImpl
             }
 
             weekly.add(
-                WeeklyDay.builder()
+        	    WeeklyDay.builder()
 
-                    .day(date.getDayOfWeek().name())
+        	        .day(date.getDayOfWeek().name())
 
-                    .date(date)
+        	        .date(date)
 
-                    .current(current)
+        	        .current(current)
 
-                    .previous(previousDays[i])
+        	        .previous(previousDays[i])
 
-                    .build()
-            );
+        	        .korean(koreanDays[i])
+
+        	        .math(mathDays[i])
+
+        	        .english(englishDays[i])
+
+        	        .build()
+        	);
         }
 
 

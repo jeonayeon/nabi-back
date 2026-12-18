@@ -62,6 +62,7 @@ import com.nabi.dto.leveltest.LevelTestTimerResponseDto;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
+import com.nabi.util.LevelTestSubjectCode;
 
 import com.nabi.dto.leveltest.LevelTestSubmitResponseDto;
 
@@ -170,13 +171,27 @@ public class LevelTestServiceImpl implements LevelTestService {
 
         List<Option> subjectOptions =
                 SUBJECT_ORDER.stream()
-                        .filter(subjectNames::containsKey)
+
+                        .filter(code ->
+                                subjectNames.containsKey(
+                                        LevelTestSubjectCode.toDb(code)
+                                )
+                        )
+
                         .map(code ->
                                 Option.builder()
+
                                         .code(code)
-                                        .label(subjectNames.get(code))
+
+                                        .label(
+                                                subjectNames.get(
+                                                        LevelTestSubjectCode.toDb(code)
+                                                )
+                                        )
+
                                         .build()
                         )
+
                         .collect(Collectors.toList());
 
         // 2-3. 학습 목표
@@ -235,7 +250,12 @@ public class LevelTestServiceImpl implements LevelTestService {
         // 3-3. 선택 과목 확인
         List<Subject> subjects =
                 subjectRepository.findAllById(
+
                         request.getSubjects()
+                                .stream()
+                                .map(LevelTestSubjectCode::toDb)
+                                .collect(Collectors.toList())
+
                 );
 
         Map<String, String> subjectNames =
@@ -271,7 +291,9 @@ public class LevelTestServiceImpl implements LevelTestService {
                             )
                             .subjectCode(subjectCode)
                             .subjectName(
-                                    subjectNames.get(subjectCode)
+                                    subjectNames.get(
+                                            LevelTestSubjectCode.toDb(subjectCode)
+                                    )
                             )
                             .goal(request.getGoal())
                             .scope(
@@ -612,8 +634,10 @@ public class LevelTestServiceImpl implements LevelTestService {
 	                                 sessionQuestion.getQuestionOrder()
 	                         )
 	                         .subjectCode(
-	                                 question.getSubjectCode()
-	                                         .getSubjectCode()
+                    	        LevelTestSubjectCode.toApi(
+                    	                question.getSubjectCode()
+                    	                        .getSubjectCode()
+                    	        )
 	                         )
 	                         .subjectName(
 	                                 question.getSubjectCode()
@@ -1549,9 +1573,11 @@ public class LevelTestServiceImpl implements LevelTestService {
 
 
 	        // 과목 정보 조회
-	        String subjectCode =
-	                question.getSubjectCode()
-	                        .getSubjectCode();
+		    String subjectCode =
+    	        LevelTestSubjectCode.toApi(
+                	question.getSubjectCode()
+                        .getSubjectCode()
+	        );
 
 	        String subjectName =
 	                question.getSubjectCode()

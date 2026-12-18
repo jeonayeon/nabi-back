@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import com.nabi.entity.LevelTestAnswer;
 import com.nabi.entity.LevelTestSession;
 import com.nabi.entity.LevelTestSessionQuestion;
 import com.nabi.entity.Question;
+import com.nabi.util.LevelTestSubjectCode;
 
 import com.nabi.repository.LevelTestAnswerRepository;
 import com.nabi.repository.LevelTestSessionRepository;
@@ -440,8 +442,10 @@ public class LevelTestResultServiceImpl
                             )
 
                             .subjectCode(
-                                    question.getSubjectCode()
-                                            .getSubjectCode()
+                                    LevelTestSubjectCode.toApi(
+                                            question.getSubjectCode()
+                                                    .getSubjectCode()
+                                    )
                             )
 
                             .subjectName(

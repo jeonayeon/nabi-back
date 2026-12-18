@@ -1,4 +1,3 @@
-
 package com.nabi.service;
 
 import java.util.ArrayList;
@@ -31,6 +30,7 @@ import com.nabi.entity.LevelTestAnswer;
 
 
 import com.nabi.repository.WrongNoteRepository;
+import com.nabi.repository.WrongNotePagingRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -41,9 +41,8 @@ public class WrongNoteQueryServiceImpl
         implements WrongNoteQueryService {
 
     private final WrongNoteRepository wrongNoteRepository;
+    private final WrongNotePagingRepository wrongNotePagingRepository;
     private final ObjectMapper objectMapper;
-
-    private static final int MAX_RETRY_COUNT = 3;
 
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_RESOLVED = "RESOLVED";
@@ -60,7 +59,9 @@ public class WrongNoteQueryServiceImpl
             String keyword,
             String subjectCode,
             String learningType,
-            String status
+            String status,
+            int page,
+            int size
     ) {
 
         // 1-1. 회원 및 검색 조건 검증
@@ -68,7 +69,7 @@ public class WrongNoteQueryServiceImpl
 
         String normalizedKeyword = normalizeKeyword(keyword);
 
-        String normalizedSubject = normalizeFilter(subjectCode);
+        String normalizedSubject = normalizeSubjectCode(normalizeFilter(subjectCode));
         String normalizedLearningType = normalizeFilter(learningType);
         String normalizedStatus = normalizeFilter(status);
 
@@ -78,56 +79,45 @@ public class WrongNoteQueryServiceImpl
                 normalizedStatus
         );
 
-        // 1-2. 해당 회원의 전체 오답노트 조회
-        List<WrongNote> allNotes = wrongNoteRepository
-                .findByMember_MemberIdOrderByCreatedAtDesc(memberId)
+        // 페이지 번호는 0부터 시작. 과도한 요청은 차단한다.
+        if (page < 0 || page > 1000000 || size < 1 || size > 100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "페이지 정보가 올바르지 않습니다.");
+        }
+
+        // 전체 통계는 별도의 COUNT 쿼리로 조회 (검색 조건 미적용)
+        long totalCount = wrongNotePagingRepository.count(
+                memberId, null, null, null, null);
+        long resolvedCount = wrongNotePagingRepository.count(
+                memberId, null, null, null, STATUS_RESOLVED);
+
+        boolean hasFilters = normalizedKeyword != null || normalizedSubject != null
+                || normalizedLearningType != null || normalizedStatus != null;
+        long filteredCount = hasFilters
+                ? wrongNotePagingRepository.count(memberId, normalizedKeyword,
+                    normalizedSubject, normalizedLearningType, normalizedStatus)
+                : totalCount;
+        long totalPages = filteredCount == 0 ? 0 : 1 + (filteredCount - 1) / size;
+        int actualPage = totalPages == 0 ? 0 : (int) Math.min(page, totalPages - 1);
+
+        // 현재 페이지의 오답만 가져와 DTO로 변환
+        List<WrongNoteListItemDto> items = wrongNotePagingRepository.findPage(
+                memberId, normalizedKeyword, normalizedSubject,
+                normalizedLearningType, normalizedStatus, actualPage, size)
                 .stream()
-                .filter(this::isProblemWrongNote)
-                .collect(Collectors.toList());
-
-        // 1-3. 전체 통계 계산
-        long totalCount = allNotes.size();
-
-        long resolvedCount = allNotes.stream()
-                .filter(this::isResolved)
-                .count();
-
-        long unresolvedCount = totalCount - resolvedCount;
-
-        // 1-4. 목록 DTO 변환
-        List<WrongNoteListItemDto> allItems = allNotes.stream()
                 .map(this::buildListItem)
                 .collect(Collectors.toList());
 
-        // 1-5. 검색 및 필터링
-        List<WrongNoteListItemDto> filteredItems = allItems.stream()
-                .filter(item ->
-                        matchesKeyword(item, normalizedKeyword))
-                .filter(item ->
-                        matchesFilter(
-                                item.getSubjectCode(),
-                                normalizedSubject
-                        ))
-                .filter(item ->
-                        matchesFilter(
-                                item.getLearningType(),
-                                normalizedLearningType
-                        ))
-                .filter(item ->
-                        matchesFilter(
-                                item.getStatus(),
-                                normalizedStatus
-                        ))
-                .collect(Collectors.toList());
-
-        // 1-6. 목록 응답 생성
         return WrongNoteListResponseDto.builder()
                 .success(true)
                 .totalCount(totalCount)
-                .unresolvedCount(unresolvedCount)
+                .unresolvedCount(totalCount - resolvedCount)
                 .resolvedCount(resolvedCount)
-                .filteredCount(filteredItems.size())
-                .wrongNotes(filteredItems)
+                .filteredCount(filteredCount)
+                .page(actualPage)
+                .size(size)
+                .totalPages(totalPages)
+                .wrongNotes(items)
                 .message("오답노트 목록 조회가 완료되었습니다.")
                 .build();
     }
@@ -212,7 +202,7 @@ public class WrongNoteQueryServiceImpl
                 .reasonType(note.getReasonType())
 
                 .retryCount(retryCount)
-                .maxRetryCount(MAX_RETRY_COUNT)
+                .maxRetryCount(null)
                 .resolved(isResolved(note))
                 .answerVisible(answerVisible)
                 .canRetry(canRetry(note))
@@ -273,7 +263,7 @@ public class WrongNoteQueryServiceImpl
                 .errorAnalysis(note.getErrorAnalysis())
 
                 .retryCount(retryCount)
-                .maxRetryCount(MAX_RETRY_COUNT)
+                .maxRetryCount(null)
 
                 .status(note.getStatus())
                 .resolved(isResolved(note))
@@ -385,7 +375,13 @@ public class WrongNoteQueryServiceImpl
             return null;
         }
 
-        return note.getSubjectCode().getSubjectCode();
+        return normalizeSubjectCode(note.getSubjectCode().getSubjectCode());
+    }
+
+    private String normalizeSubjectCode(String code) {
+        if ("KOREAN".equals(code)) return "KOR";
+        if ("ENGLISH".equals(code)) return "ENG";
+        return code;
     }
 
     // ========================================
@@ -421,38 +417,38 @@ public class WrongNoteQueryServiceImpl
     // 11. 재풀이 가능 여부
     // ========================================
 	 private boolean canRetry(WrongNote note) {
-		 
-		// 레벨테스트 오답노트 재풀이 허용
-		 if (note.getLevelTestAnswer() != null) {
 
-		     return RETRY_ENABLED
-		             && isProblemWrongNote(note)
-		             && "MULTIPLE_CHOICE".equals(
-		                     note.getLevelTestAnswer()
-		                             .getQuestion()
-		                             .getQuestionType()
-		             )
-		             && STATUS_ACTIVE.equals(note.getStatus())
-		             && getRetryCount(note) < MAX_RETRY_COUNT;
-		 }
+	    // 레벨테스트 오답노트 재풀이 허용
+	    if (note.getLevelTestAnswer() != null) {
 
-	    // [플랜 학습 연계] 채점 결과가 없는 학습 오답노트는 상태와 횟수만 본다
-	    if (note.getGradingResult() == null && note.getStudyAnswer() != null) {
 	        return RETRY_ENABLED
-	                && STATUS_ACTIVE.equals(note.getStatus())
-	                && getRetryCount(note) < MAX_RETRY_COUNT;
+	                && isProblemWrongNote(note)
+	                && "MULTIPLE_CHOICE".equals(
+	                        note.getLevelTestAnswer()
+	                                .getQuestion()
+	                                .getQuestionType()
+	                )
+	                && STATUS_ACTIVE.equals(note.getStatus());
 	    }
 
+	    // 플랜 학습 연계 오답노트
+	    if (note.getGradingResult() == null
+	            && note.getStudyAnswer() != null) {
+
+	        return RETRY_ENABLED
+	                && STATUS_ACTIVE.equals(note.getStatus());
+	    }
+
+	    // 일반·내신·수능 문제풀이 오답노트
 	    return RETRY_ENABLED
-            && note.getGradingResult() != null
-            && "SUCCESS".equals(
-                    note.getGradingResult().getStatus()
-            )
-            && Boolean.FALSE.equals(
-                    note.getGradingResult().getIsCorrect()
-            )
-            && STATUS_ACTIVE.equals(note.getStatus())
-            && getRetryCount(note) < MAX_RETRY_COUNT;
+	            && note.getGradingResult() != null
+	            && "SUCCESS".equals(
+	                    note.getGradingResult().getStatus()
+	            )
+	            && Boolean.FALSE.equals(
+	                    note.getGradingResult().getIsCorrect()
+	            )
+	            && STATUS_ACTIVE.equals(note.getStatus());
 	}
 
     // ========================================
@@ -703,46 +699,6 @@ public class WrongNoteQueryServiceImpl
             );
         }
     }
-
-    // ========================================
-    // 20. 검색어 일치 여부
-    // ========================================
-    private boolean matchesKeyword(
-            WrongNoteListItemDto item,
-            String keyword
-    ) {
-
-        if (keyword == null) {
-            return true;
-        }
-
-        return containsKeyword(item.getTitle(), keyword)
-                || containsKeyword(item.getUnitName(), keyword)
-                || containsKeyword(item.getQuestionText(), keyword);
-    }
-
-    private boolean containsKeyword(
-            String value,
-            String keyword
-    ) {
-
-        return value != null
-                && value.toLowerCase(Locale.ROOT)
-                        .contains(keyword);
-    }
-
-    // ========================================
-    // 21. 필터 일치 여부
-    // ========================================
-    private boolean matchesFilter(
-            String value,
-            String filter
-    ) {
-
-        return filter == null
-                || (value != null && filter.equalsIgnoreCase(value));
-    }
-    
 
 	 // ========================================
 	 // 22. 오답노트 출처 조회

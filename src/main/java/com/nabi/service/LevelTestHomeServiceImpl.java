@@ -33,6 +33,7 @@ import com.nabi.repository.LevelTestSessionRepository;
 import com.nabi.repository.LevelTestSessionQuestionRepository;
 import com.nabi.repository.LevelTestAnswerRepository;
 import com.nabi.repository.SubjectRepository;
+import com.nabi.util.LevelTestSubjectCode;
 
 import lombok.RequiredArgsConstructor;
 
@@ -609,7 +610,9 @@ public class LevelTestHomeServiceImpl
         return subjects.stream()
 
                 .map(code ->
-                        subjectRepository.findById(code)
+                        subjectRepository.findById(
+                                LevelTestSubjectCode.toDb(code)
+                        )
 
                                 .map(subject ->
                                         subject.getName()

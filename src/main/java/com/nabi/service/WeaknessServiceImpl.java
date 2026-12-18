@@ -27,8 +27,6 @@ public class WeaknessServiceImpl
     private final GradingResultRepository
         gradingResultRepository;
 
-    private static final int MAX_RETRY_COUNT = 3;
-
 
     // ========================================
     // 1. 단원별 통계 임시 집계 객체
@@ -180,8 +178,7 @@ public class WeaknessServiceImpl
             // 재풀이 가능 오답 ID 저장
 
             if (
-                retryCount >= 0 &&
-                retryCount < MAX_RETRY_COUNT
+            	retryCount >= 0
             ) {
 
                 unit.retryableIds.add(
