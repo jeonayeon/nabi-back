@@ -134,9 +134,9 @@ public class MypageServiceImpl implements MypageService {
 				notiDto.setMemberId(admin.getMemberId());
 				notiDto.setTitle("[문의] 새로운 문의 '" + inquiryDto.getTitle() + "' 등록");
 				notiDto.setContent(writer + " 학생이 문의를 남겼어요: " + body);
-				notiDto.setCategory("INQUIRY");
+				notiDto.setCategory("ANSWERED");
 				notiDto.setSentAt(LocalDateTime.now());
-				notiDto.setLinkUrl("/admin/inquiries/list"); // 관리자 족보 검토 화면
+				notiDto.setLinkUrl("/admin/inquiries/detail?inquiryId=" + inquiry.getInquiryId()); // 관리자 족보 검토 화면
 				memberService.firebaseSendMessage(notiDto);
 			} catch(Exception e) {
 				e.printStackTrace();

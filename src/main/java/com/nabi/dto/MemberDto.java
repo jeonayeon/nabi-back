@@ -39,6 +39,7 @@ public class MemberDto {
 	private String providerId;
 	private String fcmToken;
 	private String notificationSettings;
+	private String suspendedReason;
 	
 	// 추가
 	private String schoolName;

@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.nabi.entity.ProblemSubmission;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import javax.persistence.LockModeType;
@@ -25,4 +26,10 @@ public interface ProblemSubmissionRepository extends JpaRepository<ProblemSubmis
 	    Long submissionId
 
 	);
+	
+	
+	Long countByMember_MemberId(Long memberId);
+	Long countByMember_MemberIdAndCreatedAtAfter(Long memberId, LocalDateTime since);
 }
+
+

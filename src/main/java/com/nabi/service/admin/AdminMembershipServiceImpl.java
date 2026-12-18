@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.MembershipUserDto;
@@ -22,10 +23,11 @@ public class AdminMembershipServiceImpl implements AdminMembershipService {
 	// 1. 
 	@Override
 	public List<MembershipUserDto> membershipList(int page) throws Exception {
-		
-	    List<MembershipUser> membershipList = membershipUserRepository.findAll();
-
-	    return membershipList.stream()
+	    
+		PageRequest pageRequest = PageRequest.of(page - 1, PAGE_SIZE);
+	    
+		return membershipUserRepository.findAll(pageRequest)
+	            .stream()
 	            .map(MembershipUser::toDto)
 	            .collect(Collectors.toList());
 	}

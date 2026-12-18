@@ -58,18 +58,6 @@ public class AdminJokboController {
 		}
 	}
 	
-//	@GetMapping("/admin/jokboFile")
-//	public ResponseEntity<Resource> jokboFile(@RequestParam Long jokboId) throws Exception {
-//	    JokboDto jokbo = adminJokboService.jokboDetail(jokboId);
-//	    
-//	    Path filePath = Paths.get("업로드폴더경로", jokbo.getFileName());
-//	    Resource resource = new UrlResource(filePath.toUri());
-//	    
-//	    return ResponseEntity.ok()
-//	            .contentType(MediaType.APPLICATION_PDF)
-//	            .body(resource);
-//	}
-	
 	
 	
 	// 3. 

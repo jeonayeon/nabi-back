@@ -22,6 +22,7 @@ import com.nabi.dto.SchoolDto;
 import com.nabi.entity.EmailVerification;
 import com.nabi.entity.Member;
 import com.nabi.entity.Notification;
+import com.nabi.entity.School;
 import com.nabi.repository.EmailVerificationRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.repository.NotificationRepository;
@@ -83,7 +84,19 @@ public class MemberServiceImpl implements MemberService {
 		
 		// 만약 권한에도 기본값 설정이 안되어있다면, .setRoles("USER") 해줘야 함
 		
-		memberRepository.save(memberDto.toEntity());
+		//memberRepository.save(memberDto.toEntity());
+	      
+	      Member member = memberDto.toEntity();
+	      
+	      if(memberDto.getSchoolId() != null) {
+	         School school = schoolRepository.findById(memberDto.getSchoolId())
+	               .orElseThrow(() -> new Exception("존재하지 않는 학교"));
+	         member.setSchool(school);
+	         member.setSchoolLevel(school.getSchoolLevel());
+	      }
+	      memberRepository.save(member);
+	      // ------------------------ 수정함 ---------------------------------------
+		
 	}
 
 	@Override
@@ -240,10 +253,19 @@ public class MemberServiceImpl implements MemberService {
 	@Override
 	public List<NotificationDto> fcmNoticeList(Long memberId) throws Exception {
 		
+		List<Notification> fcmNoticeList = notificationRepository.findByMemberMemberIdAndIsReadFalseOrderByCreatedAtDesc(memberId);
+		
+		return fcmNoticeList.stream().map(Notification::toDto).collect(Collectors.toList());
+	}
+	
+	@Override
+	public List<NotificationDto> fcmNoticeListAll(Long memberId) throws Exception {
+		
 		List<Notification> fcmNoticeList = notificationRepository.findByMemberMemberIdOrderByCreatedAtDesc(memberId);
 		
 		return fcmNoticeList.stream().map(Notification::toDto).collect(Collectors.toList());
 	}
+
 
 	
 	//   3) 알림 발송 및 DB 저장 (각자 컨트롤러 + 서비스)

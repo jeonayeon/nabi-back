@@ -69,7 +69,7 @@ public class AdminInquiryServiceImpl implements AdminInquiryService {
 		
 		Inquiry inquiry = inquiryRepository.findById(inquiryId).orElseThrow(()->new Exception("존재하지 않는 문의건입니다."));
 		inquiry.setAnswer(answer);
-		inquiry.setStatus("APPROVED");
+		inquiry.setStatus("ANSWERED");
 		inquiry.setAnsweredAt(LocalDateTime.now());
 		inquiryRepository.save(inquiry);
 		

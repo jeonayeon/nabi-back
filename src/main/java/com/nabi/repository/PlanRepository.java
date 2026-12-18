@@ -1,5 +1,6 @@
 package com.nabi.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,4 +20,8 @@ public interface PlanRepository extends JpaRepository<Plan, Long> {
 	@Query("select p from Plan p where p.member.memberId = :memberId and p.status = 'ACTIVE' and planType = :planType")
 	Optional<Plan> selectActivePlan(@Param("memberId") Long memberId, @Param("planType") String planType);
 	List<Plan> findByMember_MemberIdAndPlanTypeAndStatusNotOrderByStartDateDesc(Long memberId, String planType, String status);
+
+	Long countByMember_MemberId(Long memberId);
+	Long countByMember_MemberIdAndCreatedAtAfter(Long memberId, LocalDateTime since);
+
 }

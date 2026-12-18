@@ -18,6 +18,7 @@ import com.nabi.entity.AiCallLog;
 import com.nabi.entity.FeaturePolicy;
 import com.nabi.entity.Member;
 import com.nabi.repository.AiCallLogRepository;
+import com.nabi.repository.FeaturePolicyRepository;
 
 @Service
 public class AiLogServiceImpl implements AiLogService {
@@ -31,6 +32,8 @@ public class AiLogServiceImpl implements AiLogService {
 	private AiCallLogRepository aiCallLogRepository;
 	// 달러 → 원 환율
 	private static final BigDecimal KRW_RATE = new BigDecimal("1450");
+	@Autowired
+	private FeaturePolicyRepository featurePolicyRepository;	
 	
 	
 	// REQUIRES_NEW: 부른 쪽(로드맵 만들기 등)과 따로 트랜잭션 → 그쪽이 실패해서 롤백돼도 기록은 남음
@@ -67,6 +70,13 @@ public class AiLogServiceImpl implements AiLogService {
 		
 		String model = h == null ? null : h.getFirst("X-AI-Model");
 		if(model == null && "SUCCESS".equals(status)) return; // LLM 안 쓴 성공 요청
+		
+		// 기능 코드가 feature_policy에 없으면 기록만 건너뜀
+		// (저장을 시도하다 실패하면 트랜잭션이 롤백 표시돼서 본 기능까지 실패하기 때문)
+		if(!featurePolicyRepository.existsById(featureCode)) {
+			System.out.println("[AI 기록 건너뜀] feature_policy에 없는 코드 - " + featureCode);
+			return;
+		}		
 		
 		try {
 			AiCallLog log = AiCallLog.builder()

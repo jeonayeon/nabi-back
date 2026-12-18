@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -17,6 +18,7 @@ import com.nabi.entity.Member;
 import com.nabi.repository.JokboRepository;
 import com.nabi.repository.MemberRepository;
 import com.nabi.service.auth.MemberService;
+import com.nabi.service.jokbo.JokboApprovedEvent;
 import com.nabi.util.PageInfo;
 
 
@@ -36,7 +38,8 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	
 	private static final int PAGE_SIZE = 10;
 	
-	
+	@Autowired
+	private ApplicationEventPublisher eventPublisher; // 승인 신호 보내기용	
 	
 	// 1. 
 	@Override
@@ -74,7 +77,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		
 		Jokbo jokbo = jokboRepository.findById(jokboId).orElseThrow(()->new Exception("존재하지 않는 족보입니다."));
 
-		jokbo.setStatus("REJECT");
+		jokbo.setStatus("REJECTED");
 		jokbo.setRejectReason(rejectReason);
 		jokbo.setReviewedAt(LocalDateTime.now());
 		jokboRepository.save(jokbo);
@@ -86,7 +89,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	    notiDto.setContent("업로드하신 족보가 반려되었습니다. 사유: " + rejectReason);
 	    notiDto.setCategory("JOKBO");
 	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/jokbo?jokboId=" + jokbo.getJokboId());
+	    notiDto.setLinkUrl("/jokbo?tab=mine");
 	    memberService.firebaseSendMessage(notiDto);
 
 		return jokbo.getJokboId();
@@ -100,10 +103,15 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 
 		
 		jokbo.setStatus("APPROVED");
+		jokbo.setRewardPoint(point.intValue());
+		jokbo.setStatus("APPROVED");		
 		jokbo.setReviewedAt(LocalDateTime.now());
 		member.setPoint(point);
 		jokboRepository.save(jokbo);
 		memberRepository.save(member);
+		
+		// 승인 신호 → JokboAutoAnalyzer가 커밋 뒤 바로 분석
+		eventPublisher.publishEvent(new JokboApprovedEvent(jokbo.getJokboId()));
 		
 		// 알림 전송
 	    NotificationDto notiDto = new NotificationDto();
@@ -112,7 +120,7 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 	    notiDto.setContent("업로드하신 족보가 승인되었습니다.");
 	    notiDto.setCategory("JOKBO");
 	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/jokbo?jokboId=" + jokbo.getJokboId());
+	    notiDto.setLinkUrl("/jokbo?tab=mine");
 	    memberService.firebaseSendMessage(notiDto);
 		
 		return jokbo.getJokboId();

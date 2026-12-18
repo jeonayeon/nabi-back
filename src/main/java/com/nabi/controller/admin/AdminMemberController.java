@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.UsageDto;
 import com.nabi.service.admin.AdminMemberService;
 import com.nabi.util.PageInfo;
 
@@ -53,10 +54,18 @@ public class AdminMemberController {
 	
 	// 2. 세부 조회
 	@PostMapping("/admin/memberDetail")
-	public ResponseEntity<MemberDto> memberDetail(@RequestParam(name="memberId") Long memberId) {
+	public ResponseEntity<Map<String, Object>> memberDetail(@RequestParam(name="memberId") Long memberId) {
+		
+		Map<String, Object> result = new HashMap<>();
 		
 		try {
-			return ResponseEntity.ok(adminMemberService.memberDetail(memberId));
+			MemberDto memberDto = adminMemberService.memberDetail(memberId);
+			UsageDto usageDto = adminMemberService.usage(memberId);
+			
+			result.put("memberDto", memberDto);
+			result.put("usageDto", usageDto);
+			
+			return ResponseEntity.ok(result);
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
@@ -67,10 +76,11 @@ public class AdminMemberController {
 	
 	// 3. 이용 정지와 정지 해제
 	@PostMapping("/admin/memberSuspend")
-	public ResponseEntity<Long> memberSuspend(@RequestParam(name="memberId") Long memberId) {
+	public ResponseEntity<Long> memberSuspend(@RequestParam(name="memberId") Long memberId,
+											  @RequestParam(name="reason") String reason) {
 		
 		try {
-			return ResponseEntity.ok(adminMemberService.memberSuspend(memberId));
+			return ResponseEntity.ok(adminMemberService.memberSuspend(memberId, reason));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
@@ -87,4 +97,7 @@ public class AdminMemberController {
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
+	
+	
+	
 }

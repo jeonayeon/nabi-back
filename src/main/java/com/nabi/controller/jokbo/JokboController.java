@@ -257,19 +257,6 @@ public class JokboController {
 		}
 	}
 	
-	// 경향 새로고침 - 분석 안 된 승인 족보 분석
-	@PostMapping("/jokbo/analyze/pending")
-	public ResponseEntity<Object> analyzePending(
-			@AuthenticationPrincipal PrincipalDetails principal) {
-		try {
-			Long memberId = principal.getMember().getMemberId();
-			return ResponseEntity.ok(jokboService.analyzePending(memberId));
-		} catch(Exception e) {
-			e.printStackTrace();
-			return ResponseEntity.badRequest().body(e.getMessage());
-		}
-	}	
-	
 	// 출제 · 오답 경향 - subject: 과목 코드(MATH 등), grade: 학년, exam: "2-FINAL" (둘 다 없으면 전체)
 	@GetMapping("/jokbo/trend")
 	public ResponseEntity<Object> trendJokbo(

@@ -1,5 +1,6 @@
 package com.nabi.service.admin;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -7,8 +8,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.UsageDto;
 import com.nabi.entity.Member;
+import com.nabi.repository.ConsultRepository;
+import com.nabi.repository.JokboRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.repository.PlanRepository;
+import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.admin.AdminMemberRepository;
 import com.nabi.util.PageInfo;
 
@@ -21,6 +27,18 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 	
 	@Autowired
 	private AdminMemberRepository adminMemberRepository;
+	
+	@Autowired
+	private ProblemSubmissionRepository problemSubmissionRepository;
+	
+	@Autowired
+	private PlanRepository planRepository;
+	
+	@Autowired
+	private ConsultRepository consultRepository;
+	
+	@Autowired
+	private JokboRepository jokboRepository;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -51,16 +69,36 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 		Member memberDetail = memberRepository.findById(memberId).orElseThrow(()->new Exception("존재하지 않는 회원입니다."));
 		return memberDetail.toDto();
 	}
+	
+	@Override
+	public UsageDto usage(Long memberId) throws Exception {
+		
+		LocalDateTime since = LocalDateTime.now().minusMonths(1);
+		
+		UsageDto usageDto = new UsageDto();
+
+		usageDto.setSubmissionTotal(problemSubmissionRepository.countByMember_MemberId(memberId));
+		usageDto.setSubmissionMonth(problemSubmissionRepository.countByMember_MemberIdAndCreatedAtAfter(memberId, since));
+		usageDto.setPlanTotal(planRepository.countByMember_MemberId(memberId));
+		usageDto.setPlanMonth(planRepository.countByMember_MemberIdAndCreatedAtAfter(memberId, since));
+		usageDto.setConsultTotal(consultRepository.countByMember_MemberId(memberId));
+		usageDto.setConsultMonth(consultRepository.countByMember_MemberIdAndCreatedAtAfter(memberId, since));
+		usageDto.setJokboTotal(jokboRepository.countByMember_MemberId(memberId));
+		usageDto.setJokboMonth(jokboRepository.countByMember_MemberIdAndCreatedAtAfter(memberId, since));	
+		
+		return usageDto;
+	}
 
 	
 	
 	
 	// 3. 이용 정지와 정지 해제
 	@Override
-	public Long memberSuspend(Long memberId) throws Exception {
+	public Long memberSuspend(Long memberId, String reason) throws Exception {
 		
 		Member member = memberRepository.findById(memberId).orElseThrow(()->new Exception("존재하지 않는 회원입니다."));
 		member.setStatus("SUSPENDED");
+		member.setSuspendedReason(reason);
 		memberRepository.save(member);
 		
 		return memberId;
@@ -73,9 +111,11 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 		
 		Member member = memberRepository.findById(memberId).orElseThrow(()->new Exception("존재하지 않는 회원입니다."));
 		member.setStatus("ACTIVE");
+		member.setSuspendedReason(null);
 		memberRepository.save(member);
 		
 		return memberId;
 	}
+
 	
 }

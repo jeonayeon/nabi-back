@@ -583,7 +583,7 @@ public class JokboServiceImpl implements JokboService {
 		Map<String, Object> res;
 		
 		try {
-			res = aiLogService.post(memberId, "JOKBO_RECOGNIZE", gradeAiURL + "/jokbo/recognize", body);
+			res = aiLogService.post(memberId, "AI_RECOGNITION", gradeAiURL + "/jokbo/recognize", body);
 		} catch(Exception e) {
 			e.printStackTrace();
 			throw new Exception("문항 인식에 실패했어요 · 잠시 후 다시 시도해 주세요");
@@ -738,7 +738,7 @@ public class JokboServiceImpl implements JokboService {
 						+ " 족보를 올렸어요. 확인해주세요.");
 				notiDto.setCategory("JOKBO");
 				notiDto.setSentAt(LocalDateTime.now());
-				notiDto.setLinkUrl("/admin/jokbo/list"); // 관리자 족보 검토 화면
+				notiDto.setLinkUrl("/admin/jokbo/detail?jokboId=" + jokboId); // 관리자 족보 검토 화면
 				memberService.firebaseSendMessage(notiDto);
 			} catch(Exception e) {
 				e.printStackTrace();
@@ -831,7 +831,7 @@ public class JokboServiceImpl implements JokboService {
 		body.put("pages", pageList(jokbo));
 		body.put("items", itemList);
 
-		Map<String, Object> res = aiLogService.post(null, "JOKBO_ANALYZE", gradeAiURL + "/jokbo/analyze", body);
+		Map<String, Object> res = aiLogService.post(null, "AI_JOKBO_ANALYSIS", gradeAiURL + "/jokbo/analyze", body);
 		List<Map<String, Object>> results = res == null ? new ArrayList<>() : (List<Map<String, Object>>) res.get("items");
 
 		// 다시 분석해도 덮어쓰기라 여러 번 불러도 됨
@@ -878,30 +878,6 @@ public class JokboServiceImpl implements JokboService {
 			pages.add(page);
 		}
 		return pages;
-	}
-
-	// 경향 새로고침 - 우리 학교의 분석 안 된 승인 족보 전부 (하나 실패해도 나머지는 계속)
-	@Override
-	public Map<String, Object> analyzePending(Long memberId) throws Exception {
-		Member member = memberRepository.findById(memberId)
-				.orElseThrow(() -> new Exception("회원 정보가 없어요"));
-		if(member.getSchool() == null) throw new Exception("내 학교를 먼저 등록해 주세요");
-
-		List<Long> ids = jokboQueryRepository.findUnanalyzedIds(member.getSchool().getSchoolId());
-		int done = 0, fail = 0;
-		for(Long id : ids) {
-			try {
-				analyzeJokbo(id);
-				done++;
-			} catch(Exception e) {
-				e.printStackTrace();
-				fail++;
-			}
-		}
-		Map<String, Object> map = new HashMap<>();
-		map.put("done", done);
-		map.put("fail", fail);
-		return map;
 	}
 
 	// 출제 · 오답 경향 - 우리 학교 · 고른 과목의 승인된 족보만 (학년 · 시험은 선택)
@@ -1245,7 +1221,7 @@ public class JokboServiceImpl implements JokboService {
 			body.put("subject", subject);
 			body.put("kind", kind);
 			body.put("names", sorted);
-			Map<String, Object> res = aiLogService.post(null, "JOKBO_GROUP", gradeAiURL + "/jokbo/group-names", body);
+			Map<String, Object> res = aiLogService.post(null, "AI_JOKBO_ANALYSIS", gradeAiURL + "/jokbo/group-names", body);
 			if(res != null && res.get("groups") instanceof Map) {
 				for(Map.Entry<String, Object> e : ((Map<String, Object>) res.get("groups")).entrySet()) {
 					if(e.getValue() != null) groups.put(e.getKey(), String.valueOf(e.getValue()));
