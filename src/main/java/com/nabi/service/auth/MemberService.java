@@ -27,6 +27,7 @@ public interface MemberService {
 	// 4. FCM 토큰 관련
 	void setFcmToken(Long memberId, String fcmToken) throws Exception;
 	List<NotificationDto> fcmNoticeList(Long memberId) throws Exception;
+	List<NotificationDto> fcmNoticeListAll(Long memberId) throws Exception;
     void firebaseSendMessage(NotificationDto notificationDto) throws Exception;
 	void fcmNoticeConfirm(Long notiId) throws Exception;
 	Integer fcmNoticeCount(Long memberId) throws Exception;

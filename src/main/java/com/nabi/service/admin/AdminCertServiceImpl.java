@@ -105,9 +105,9 @@ public class AdminCertServiceImpl implements AdminCertService {
 	public Long certReject(Long proofId, String rejectReason) throws Exception {
 		
 		// SecurityContextHolder에서 현재 로그인한 사용자 ID 가져오기
-		Long adminId = Long.parseLong(SecurityContextHolder.getContext().getAuthentication().getName());
-		
-		Member admin = memberRepository.findById(adminId).orElseThrow(() -> new Exception("관리자 정보를 찾을 수 없습니다"));
+		String adminId = SecurityContextHolder.getContext().getAuthentication().getName();
+				
+		Member admin = memberRepository.findByLoginId(adminId).orElseThrow(() -> new Exception("관리자 정보를 찾을 수 없습니다"));
 		
 		AdmissionResult cert = admissionResultRepository.findById(proofId).orElseThrow(()->new Exception("존재하지 않는 합격건입니다."));
 		
