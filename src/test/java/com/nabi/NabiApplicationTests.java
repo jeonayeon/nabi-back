@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import com.nabi.repository.PlanRepository;
+import com.nabi.service.plan.PlanAiFeature;
 import com.nabi.service.plan.PlanMakeService;
 import com.nabi.util.PythonClient;
 
@@ -36,7 +37,7 @@ class NabiApplicationTests {
     
     @Test
     void getLLM() throws Exception {
-    	Map<String, Object> result = pythonClient.post("/ask", Map.of("message", "안녕"));
+    	Map<String, Object> result = pythonClient.post(PlanAiFeature.STUDY, "/ask", Map.of("message", "안녕"));
     	System.out.println(result);
     }
     

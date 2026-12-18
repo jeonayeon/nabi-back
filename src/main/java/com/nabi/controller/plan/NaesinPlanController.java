@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.plan.PlanJokboService;
 import com.nabi.service.plan.PlanMakeService;
 import com.nabi.service.plan.PlanService;
 
@@ -27,6 +28,9 @@ public class NaesinPlanController {
 	
 	@Autowired
 	private PlanMakeService planMakeService;
+	
+	@Autowired
+	private PlanJokboService planJokboService;
 	
 	@GetMapping("/naesinPlaner/week")
 	public ResponseEntity<Map<String, Object>> week(
@@ -108,6 +112,17 @@ public class NaesinPlanController {
 		try {
 			return ResponseEntity.ok(planMakeService.getExamList(princpalDetails.getMember().getMemberId()));
 		}catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+	
+	/** 만들기 1단계에서 고르는 내 족보 (구매했거나 내가 올린 우리 학교 · 같은 학년 수학 족보) */
+	@GetMapping("/naesinPlaner/make/jokbo")
+	public ResponseEntity<List<Map<String, Object>>> makeJokbo(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		try {
+			return ResponseEntity.ok(planJokboService.choices(principalDetails.getMember().getMemberId()));
+		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}

@@ -141,7 +141,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 			return false;
 		}
 		try {
-			Map<String, Object> res = pythonClient.post("/problems", body);
+			Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/problems", body);
 			System.out.println("[problems] study " + studyId + " python " + (System.currentTimeMillis() - t0)
 					+ "ms, 검증 불일치 " + res.get("verifyMismatch") + ", usage " + res.get("usage"));
 			// 3) 저장: 짧은 트랜잭션으로 바로 커밋해야 기다리던 요청이 저장본을 읽는다
@@ -219,7 +219,10 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 		py.put("topic", PlanMakeServiceImpl.topicOf(ps));
 		py.put("area", PlanMakeServiceImpl.areaName(code, planType));
 		py.put("planType", planType);
-		py.put("purpose", ORIGIN_EXAMPLE);
+		// 유사 문제: 카드에 붙여 둔 틀린 문제와 같은 함정의 새 문제를 만든다 (저장할 때 origin은 그대로 EXAMPLE)
+		boolean similar = card.get("sources") instanceof List && !((List<?>) card.get("sources")).isEmpty();
+		py.put("purpose", similar ? "SIMILAR" : ORIGIN_EXAMPLE);
+		if (similar) py.put("sourceProblems", PlanSimilarService.forAi((List<Map<String, Object>>) card.get("sources")));
 		py.put("count", 5);
 		py.put("trapNames", traps);
 		py.put("conceptBrief", brief);
@@ -287,7 +290,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 				String diagnosis = null;
 				try {
 					long t1 = System.currentTimeMillis();
-					Map<String, Object> res = pythonClient.post("/diagnose", (Map<String, Object>) saved[1]);
+					Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/diagnose", (Map<String, Object>) saved[1]);
 					diagnosis = (String) res.get("diagnosis");
 					System.out.println("[submit] study " + studyId + " 진단 " + (System.currentTimeMillis() - t1)
 							+ "ms, fallback " + res.get("fallback") + ", usage " + res.get("usage"));
@@ -648,7 +651,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 				throw new IllegalStateException(e);
 			}
 		});
-		Map<String, Object> res = pythonClient.post("/studyAsk", py);
+		Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/studyAsk", py);
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("kind", res.get("kind"));
 		out.put("answer", res.get("answer"));

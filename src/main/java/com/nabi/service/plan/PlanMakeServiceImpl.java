@@ -93,6 +93,12 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	// 족보 제안
 	@Autowired
 	private PlanJokboService planJokboService;
+
+	@Autowired
+	private PlanWeakService planWeakService;
+
+	@Autowired
+	private PlanSimilarService planSimilarService;
  
 	@Autowired
 	private PlatformTransactionManager transactionManager;
@@ -118,10 +124,11 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return planQueryRepository.findExamSubjectScheduleList(id, checkPlanType(planType));
 	}
 
-	private static final String SUGGEST_TITLE_TAIL = " 개념 + 점검";   // 제안 제목은 "{topic} 개념 + 점검"으로 만든다
+	static final String SUGGEST_TITLE_TAIL = " 개념 + 점검";   // 제안 제목은 "{topic} 개념 + 점검"으로 만든다
 	static final String JOKBO_TITLE_TAIL = " 족보 변형 연습";           // 족보 제안의 제목은 "{topic} 족보 변형 연습"
+	private static final java.util.regex.Pattern SIMILAR_TITLE = java.util.regex.Pattern.compile("(.+) 오답 \\d+문제 유사 문제");   // 유사 문제 제안의 제목
 	private static final int JOKBO_WAIT_SEC = 120;                     // 족보 제안을 기다리는 최대 시간. 넘으면 족보 없이 만든다
-	private static final Map<String, String> SUGGEST_TYPE_NAME = Map.of("SCOPE", "범위 제안", "LEVEL_TEST", "레벨테스트", "JOKBO", "족보 연계");
+	private static final Map<String, String> SUGGEST_TYPE_NAME = Map.of("SCOPE", "범위 제안", "LEVEL_TEST", "레벨테스트", "JOKBO", "족보 연계", "WEAK", "약점 제안", "SIMILAR", "유사 문제");
 
 	@Override
 	public Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception {
@@ -157,6 +164,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		out.put("subject", code);
 		out.put("area", areaName(code, planType));
 		out.put("title", study.getTitle());
+		out.put("originType", ps.getOriginType());
 		out.put("studyDate", study.getStudyDate());
 		out.put("reason", study.getReason());
 		Map<String, Object> cardOut = OM.readValue(ps.getConcept(), Map.class);
@@ -200,7 +208,12 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			body.put("suggestType", SUGGEST_TYPE_NAME.getOrDefault(ps.getOriginType(), "범위 제안"));
 			body.put("reason", ps.getReason());
 			body.put("jokboKinds", jokboKindsOf(ps));
-			body.put("trapNames", null);                          // 범위 제안은 틀린 문제가 없어 AI가 정한다
+			body.put("trapNames", null);                          // 함정 이름은 AI가 정한다 (유사 문제는 틀린 문제를 보고 정한다)
+			if (PlanSimilarService.ORIGIN.equals(ps.getOriginType()) && ps.getConcept() != null) {
+				List<Map<String, Object>> sources = planSimilarService.sources(conceptKey(ps, "wrongNoteIds"));
+				body.put("sourceProblems", PlanSimilarService.forAi(sources));
+				body.put("_sources", sources);                      // 카드에 붙여 저장한다 (Python에는 안 보낸다)
+			}
 			body.put("hasPassage", !"MATH".equals(code));
 			return body;
 		});
@@ -213,8 +226,11 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		}
 		try {
 			long t1 = System.currentTimeMillis();
-			Map<String, Object> res = pythonClient.post("/concept", py);
-			String card = json(res.get("concept"));
+			Object sources = py.remove("_sources");
+			Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/concept", py);
+			Map<String, Object> cardMap = (Map<String, Object>) res.get("concept");
+			if (sources != null) cardMap.put("sources", sources);    // 유사 문제: 틀린 문제 (화면과 문제 만들기가 쓴다)
+			String card = json(cardMap);
 			tx.executeWithoutResult(s -> {
 				PlanSuggestion ps = freshSuggest(suggestStudy(studyId));
 				if (ps.getConceptCreatedAt() != null) return;      // 그사이 다른 곳에서 저장했으면 덮어쓰지 않는다
@@ -236,10 +252,21 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 
 	// 제안 제목 "{topic} 개념 + 점검", "{topic} 족보 변형 연습"에서 topic만
 	static String topicOf(PlanSuggestion ps) {
+		java.util.regex.Matcher sim = SIMILAR_TITLE.matcher(ps.getTitle());
+		if (sim.matches()) return sim.group(1).trim();             // "{topic} 오답 n문제 유사 문제"
 		for (String tail : List.of(SUGGEST_TITLE_TAIL, JOKBO_TITLE_TAIL)) {
 			if (ps.getTitle().endsWith(tail)) return ps.getTitle().substring(0, ps.getTitle().length() - tail.length()).trim();
 		}
 		return ps.getTitle();
+	}
+
+	// 카드를 만들기 전 concept 칸에 넣어 둔 값 하나 (유사 문제의 wrongNoteIds 등). 없거나 읽지 못하면 null
+	private static Object conceptKey(PlanSuggestion ps, String key) {
+		try {
+			return ps.getConcept() == null ? null : OM.readValue(ps.getConcept(), Map.class).get(key);
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	// 족보 제안의 자주 나온 유형. 개념 카드를 만들기 전까지 concept 칸에 { "jokboKinds": [...] }로 넣어 둔다 (만들면 카드로 바뀐다)
@@ -299,7 +326,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		py.put("conceptBrief", brief);
 		py.put("question", q);
 		py.put("history", askHistory(history));
-		Map<String, Object> res = pythonClient.post("/studyAsk", py);
+		Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/studyAsk", py);
 
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("kind", res.get("kind"));
@@ -346,7 +373,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	    List<String> selected = (List<String>) data.get("selectedSubjects");
 
 
-	    Map<String, Object> result = pythonClient.post("/fill", body);
+	    Map<String, Object> result = pythonClient.post(PlanAiFeature.INPUT, "/fill", body);
 
 	    List<Map<String, Object>> rows = (List<Map<String, Object>>) result.get("rows");
 	    
@@ -400,7 +427,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	    body.put("photos", photoList);
 
 	    // 4) 호출하고 5) 결과를 그대로 반환 (fill 때와 같은 방식)
-	    return pythonClient.post("/TocPhoto", body);
+	    return pythonClient.post(PlanAiFeature.INPUT, "/TocPhoto", body);
 	}
 
 	@Override
@@ -450,8 +477,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		    py.put("subjects", subjects);
 
 		    // ↓ fill 에서 파이썬을 부르는 줄을 그대로 복사하고 경로만 "/interpret" 로 바꾼다.
-		    //    (예: return pythonClient.post("/interpret", py);)
-		    return pythonClient.post("/interpret", py);
+		    //    (예: return pythonClient.post(PlanAiFeature.INPUT, "/interpret", py);)
+		    return pythonClient.post(PlanAiFeature.INPUT, "/interpret", py);
 	}
 
 	@Override
@@ -471,7 +498,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	    payload.put("weeklyMinutes", null);
 
         try {
-            Map<String, Object> res = pythonClient.post("/ratio", payload);   // ← interpret의 호출부 참고
+            Map<String, Object> res = pythonClient.post(PlanAiFeature.INPUT, "/ratio", payload);   // ← interpret의 호출부 참고
             validateRatio(res, subjects, min, max);
             return res;
         } catch (Exception e) {
@@ -489,7 +516,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		Map<String, Object> payload = new HashMap<>();
 		payload.put("planType", checkPlanType(planType));
 		payload.put("subjects", subjects);
-		return pythonClient.post("/needTime", payload);
+		return pythonClient.post(PlanAiFeature.INPUT, "/needTime", payload);
 	}
 
 	private void validateRatio(Map<String, Object> res, List<Map<String, Object>> subjects, int min, int max) {
@@ -620,7 +647,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			py.put("wishes", wishes);
 			py.put("feedback", feedback.isEmpty() ? null : feedback);   // 수정 방향은 바라는 점과 따로 보낸다
 
-			result = new HashMap<>(pythonClient.post("/plan", py));   // 파이썬이 한 번 더 시도하니 여기서는 한 번만 부른다
+			result = new HashMap<>(pythonClient.post(PlanAiFeature.MAKE, "/plan", py));   // 파이썬이 한 번 더 시도하니 여기서는 한 번만 부른다
 			validatePlan(result, subject, sections);
 			result.put("empty", false);
 		}
@@ -809,7 +836,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		py.put("subject", subject);
 		py.put("items", items);
 
-		Map<String, Object> res = pythonClient.post("/label", py);   // 실패해도 파이썬이 대체값을 주므로 한 번만 부른다
+		Map<String, Object> res = pythonClient.post(PlanAiFeature.MAKE, "/label", py);   // 실패해도 파이썬이 대체값을 주므로 한 번만 부른다
 		validateLabel(res, items);
 		return res;
 	}
@@ -936,6 +963,49 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return out;
 	}
 
+	/**
+	 * 범위 글에 든 목차 단원 이름. "1~2단원"처럼 단원 번호면 번호로 찾고,
+	 * "p.10~110"처럼 쪽이면 목차의 시작 쪽으로 찾는다: 단원이 범위 안에서 시작하거나, 단원 쪽의 절반 이상이 범위에 들면 넣는다
+	 */
+	static List<String> unitsInScope(Object toc, String scope) {
+		int[] r = unitRange(scope);
+		if (r != null) return tocUnitsInRange(toc, r);
+		List<String> out = new ArrayList<>();
+		if (!(toc instanceof Map) || !(((Map<?, ?>) toc).get("units") instanceof List)) return out;
+		List<int[]> pages = new ArrayList<>();
+		Matcher pm = PAGE_RE.matcher(scope);
+		while (pm.find()) {
+			int g = pm.group(1) != null ? 1 : 3, a = Integer.parseInt(pm.group(g));
+			pages.add(new int[] { a, pm.group(g + 1) == null ? a : Integer.parseInt(pm.group(g + 1)) });
+		}
+		if (pages.isEmpty()) return out;
+		List<Map<?, ?>> rows = new ArrayList<>();
+		for (Object o : (List<?>) ((Map<?, ?>) toc).get("units")) {
+			if (o instanceof Map && !text(((Map<?, ?>) o).get("name")).isEmpty()) rows.add((Map<?, ?>) o);
+		}
+		for (int i = 0; i < rows.size(); i++) {
+			if (intOf(rows.get(i).get("level")) == 2) continue;
+			int from = startPage(rows, i);
+			if (from == 0) continue;
+			int next = i + 1;
+			while (next < rows.size() && intOf(rows.get(next).get("level")) == 2) next++;
+			int to = next < rows.size() ? endPage(from, startPage(rows, next)) : intOf(rows.get(i).get("to"));
+			for (int[] p : pages) {
+				int lo = Math.min(p[0], p[1]), hi = Math.max(p[0], p[1]);
+				boolean startsIn = from >= lo && from <= hi;
+				boolean mostly = to >= from && 2 * (Math.min(hi, to) - Math.max(lo, from) + 1) >= to - from + 1;
+				if (startsIn || mostly) { out.add(text(rows.get(i).get("name"))); break; }
+			}
+		}
+		return out;
+	}
+
+	/** 제안 제목과 AI 재료에 쓰는 단원 이름. 앞의 목차 번호("1.", "Ⅱ.", "3단원")를 뗀다. 떼고 남는 글이 없으면 그대로 */
+	static String titleTopic(String unit) {
+		String t = unit.trim().replaceFirst("^(?:[Ⅰ-Ⅻ]+|\\d{1,2})\\s*(?:단원\\s*[.)]?|[.)])\\s*", "").trim();
+		return hasContent(t) ? t : unit.trim();
+	}
+
 	/** 목차에서 단원 하나(또는 이어진 단원 여러 개)의 소단원과 쪽 */
 	static class UnitSpan {
 		int from, to;                                              // 시작 쪽, 끝 쪽. 모르면 0
@@ -975,6 +1045,33 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			if (intOf(rows.get(i).get("level")) != 2 && name.equals(text(rows.get(i).get("name")))) return i;
 		}
 		return -1;
+	}
+
+	private static final Pattern PAGE_RE = Pattern.compile("[pP]\\.\\s*(\\d{1,4})(?:\\s*[~\\-]\\s*(\\d{1,4}))?|(\\d{1,4})(?:\\s*[~\\-]\\s*(\\d{1,4}))?\\s*쪽");
+
+	/** "p.39~46", "39~46쪽"처럼 쪽으로 적은 범위가 목차의 unit 단원 쪽과 겹치는지. 쪽으로 적지 않았거나 단원의 쪽을 모르면 false */
+	private static boolean pagesTouch(Object toc, String range, String unit) {
+		if (!(toc instanceof Map) || !(((Map<?, ?>) toc).get("units") instanceof List)) return false;
+		List<Map<?, ?>> rows = new ArrayList<>();
+		for (Object o : (List<?>) ((Map<?, ?>) toc).get("units")) {
+			if (o instanceof Map && !text(((Map<?, ?>) o).get("name")).isEmpty()) rows.add((Map<?, ?>) o);
+		}
+		int at = unitRow(rows, unit), next = at + 1;
+		int from = at < 0 ? 0 : startPage(rows, at);
+		if (from == 0) return false;
+		while (next < rows.size() && intOf(rows.get(next).get("level")) == 2) next++;
+		int to = next < rows.size() ? endPage(from, startPage(rows, next)) : intOf(rows.get(at).get("to"));
+		if (to <= 0) {
+			if (next < rows.size()) return false;                  // 다음 단원의 쪽을 몰라 어디까지인지 알 수 없다
+			to = Integer.MAX_VALUE;                                // 마지막 단원
+		}
+		Matcher m = PAGE_RE.matcher(range);
+		while (m.find()) {
+			int g = m.group(1) != null ? 1 : 3, a = Integer.parseInt(m.group(g));
+			int b = m.group(g + 1) == null ? a : Integer.parseInt(m.group(g + 1));
+			if (a <= to && b >= from) return true;
+		}
+		return false;
 	}
 
 	/** 단원 줄의 시작 쪽. 안 적혀 있으면 첫 소단원의 시작 쪽. 모르면 0 */
@@ -1046,7 +1143,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			Set<String> seenUnit = new HashSet<>();
 			for (Map<String, Object> it : items) {
 				if (!"RANGE".equals(text(it.get("itemType")))) continue;
-				for (String unit : tocUnitsInRange(it.get("toc"), unitRange(text(it.get("scopeText"))))) {
+				for (String unit : unitsInScope(it.get("toc"), text(it.get("scopeText")))) {
 					if (hasContent(unit) && seenUnit.add(unit)) cands.add(new String[] { text(it.get("itemKey")), unit });
 				}
 			}
@@ -1067,7 +1164,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				String unitName = cands.get(n)[1];
 				List<String> facts = new ArrayList<>();
 				List<String> tagFacts = new ArrayList<>();
-				facts.add(SUBJECT_NAME.get(code) + " 시험 범위 단원: " + unitName);
+				facts.add(SUBJECT_NAME.get(code) + " 시험 범위 단원: " + titleTopic(unitName));
 				for (Map<String, Object> it : items) {                  // 이 단원이 든 교재와 시험 범위
 					if (!cands.get(n)[0].equals(text(it.get("itemKey")))) continue;
 					String scope = text(it.get("scopeText"));
@@ -1084,7 +1181,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				Map<String, Object> seed = new HashMap<>();
 				seed.put("seedId", seedId);
 				seed.put("subject", code);
-				seed.put("topic", unitName);
+				seed.put("topic", titleTopic(unitName));
 				seed.put("facts", facts);
 				seed.put("tagFacts", tagFacts);
 				seeds.add(seed);
@@ -1109,7 +1206,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		py.put("planType", planType);
 		py.put("suggestType", "범위 제안");
 		py.put("seeds", seeds);
-		Map<String, Object> res = pythonClient.post("/suggest", py);  // 실패해도 파이썬이 대체값을 주므로 한 번만 부른다
+		Map<String, Object> res = pythonClient.post(PlanAiFeature.SUGGEST, "/suggest", py);  // 실패해도 파이썬이 대체값을 주므로 한 번만 부른다
 
 		List<?> got = validateSuggest(res, seeds);
 		List<Map<String, Object>> out = new ArrayList<>();
@@ -1124,7 +1221,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			meta.put("recommended", recLeft.merge(text(meta.get("subject")), -1, Integer::sum) >= 0);
 			Map<String, Object> row = new HashMap<>(meta);
 			row.put("seedId", one.get("seedId"));
-			row.put("title", meta.get("topic") + " 개념 + 점검");     // 제목은 코드가 만든다
+			row.put("title", titleTopic(String.valueOf(meta.get("topic"))) + SUGGEST_TITLE_TAIL);     // 제목은 코드가 만든다
 			row.put("reason", one.get("reason"));
 			row.put("tags", one.get("tags"));
 			row.put("steps", one.get("steps"));                       // [{title, desc}] 오늘 이렇게 해요
@@ -1466,7 +1563,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		py.put("planType", planType);
 		py.put("subjects", subjectNames);
 		py.put("issues", issues);
-		Map<String, Object> res = pythonClient.post("/issues", py);   // 실패해도 파이썬이 대체값을 주므로 한 번만 부른다
+		Map<String, Object> res = pythonClient.post(PlanAiFeature.MAKE, "/issues", py);   // 실패해도 파이썬이 대체값을 주므로 한 번만 부른다
 
 		Object raw = res.get("notes");
 		if (!(raw instanceof List) || ((List<?>) raw).size() != issues.size()) {
@@ -1504,7 +1601,14 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		for (Map<String, Object> lt : levelTestSuggestions) {
 			if (PlanJokboService.SUBJECT.equals(text(lt.get("subject")))) levelTestMath.add(text(lt.get("topic")));
 		}
-		CompletableFuture<List<Map<String, Object>>> jokbo = planJokboService.start(body, memberId, planType, levelTestMath);
+		CompletableFuture<PlanJokboService.Made> jokbo = planJokboService.start(body, memberId, planType, levelTestMath);
+		// 정시 약점 제안. 레벨테스트가 맡은 단원은 뺀다
+		Map<String, List<String>> levelTestTopics = new HashMap<>();
+		for (Map<String, Object> lt : levelTestSuggestions) {
+			levelTestTopics.computeIfAbsent(text(lt.get("subject")), k -> new ArrayList<>()).add(text(lt.get("topic")));
+		}
+		CompletableFuture<List<Map<String, Object>>> weak = planWeakService.start(body, memberId, planType, levelTestTopics);
+		CompletableFuture<List<Map<String, Object>>> similar = planSimilarService.start(body, memberId, planType, levelTestTopics);
 
 		// 1) 6번 범위 제안 (과목 전체를 한 번에, 내신만). 실패하면 빈 목록. 정시는 범위 제안을 쓰지 않는다
 		Map<String, Object> suggestions = new LinkedHashMap<>();
@@ -1560,10 +1664,26 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		boolean labelFallback = labelSubjects(subjects, planType, body.get("labels"), labels);
 
 		// 2-2) 족보 제안 추가. 범위 제안과는 같은 단원이어도 둘 다 둔다
+		Map<String, Object> jokboResult;
 		try {
-			mergedSuggestions.addAll(jokbo.get(JOKBO_WAIT_SEC, TimeUnit.SECONDS));
+			PlanJokboService.Made made = jokbo.get(JOKBO_WAIT_SEC, TimeUnit.SECONDS);
+			mergedSuggestions.addAll(made.rows);
+			jokboResult = made.info;
 		} catch (Exception e) {
 			System.out.println("[jokbo] 제안을 기다리다 그만둠: " + e);
+			jokboResult = PlanJokboService.notUsed("FAIL", 0).info;
+		}
+
+		// 2-3) 정시 약점 제안 추가
+		try {
+			mergedSuggestions.addAll(weak.get(JOKBO_WAIT_SEC, TimeUnit.SECONDS));
+		} catch (Exception e) {
+			System.out.println("[weak] 제안을 기다리다 그만둠: " + e);
+		}
+		try {
+			mergedSuggestions.addAll(similar.get(JOKBO_WAIT_SEC, TimeUnit.SECONDS));
+		} catch (Exception e) {
+			System.out.println("[similar] 제안을 기다리다 그만둠: " + e);
 		}
 
 		// 3) 코드 배분 (날짜별 슬롯 + 확인할 점)
@@ -1598,6 +1718,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 
 		result.put("notes", noteList);
 		result.put("suggestions", suggestions.get("suggestions"));
+		result.put("jokboResult", jokboResult);                    // 족보 반영 결과. 초안 화면의 안내에만 쓴다
 		Map<String, Object> fb = new LinkedHashMap<>();
 		fb.put("suggest", Boolean.TRUE.equals(suggestions.get("fallback")));
 		fb.put("label", labelFallback);
@@ -1672,7 +1793,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				} catch (Exception e) {
 					return null;
 				}
-			}));
+			}, PythonClient.withLogin()));   // AI 기록에 로그인한 회원을 남기려고 로그인 정보를 넘김
 		}
 		for (CompletableFuture<Map<String, Object>> call : calls) {
 			Map<String, Object> res = call.join();
@@ -1845,7 +1966,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			py.put("planType", planType);
 			py.put("subject", code);
 			py.put("groups", groups);
-			calls.put(code, CompletableFuture.supplyAsync(() -> pythonClient.post("/studyNote", py)));   // 과목별 호출은 동시에 보낸다
+			Long aiMember = PythonClient.currentMemberId();   // 다른 스레드에서는 로그인 정보를 못 읽어서 미리 꺼냄
+			calls.put(code, CompletableFuture.supplyAsync(() -> pythonClient.post(aiMember, PlanAiFeature.MAKE, "/studyNote", py)));   // 과목별 호출은 동시에 보낸다
 		}
 
 		// 결과 받기: 실패한 과목은 비워 둔다
@@ -1890,6 +2012,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			String pages;                    // 목차로 찾은 그날 할 쪽. "p.46~65". 모르면 null (제목에만 쓴다)
 			String sub, subMore = "";        // 쪽을 모를 때 쓰는 소단원 이름과 그 뒤에 붙일 말(" 외 1개", " 1/2")
 			int sectionNo, minutes;
+			boolean shared;                  // 같은 범위를 여러 구간에 나눠 하는 항목. 범위를 자를 때 구간을 이어서 본다
 			boolean fixed;                   // 요일 고정 인강
 			String seedId, suggestTitle;      // 제안 칸이면 값이 있다
 		}
@@ -1928,7 +2051,21 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			s.sectionNo = intOf(sec.get("sectionNo"));
 			Map<String, Object> a = allocOf(sec, key);
 			s.range = a == null ? "" : text(a.get("rangeText"));
+			s.shared = !fixed && shareOf(a) < 1;
 			return s;
+		}
+	 
+		/** 같은 범위를 여러 구간에 나눠 할 때 이 구간이 맡는 몫(0~1). 파이썬 /plan이 share로 넣는다. 없으면 1 */
+		private static double shareOf(Map<?, ?> alloc) {
+			Object v = alloc == null ? null : alloc.get("share");
+			double d = v instanceof Number ? ((Number) v).doubleValue() : 1;
+			return d > 0 && d < 1 ? d : 1;
+		}
+	 
+		/** 구간 하나에서 항목의 범위를 하는 데 드는 분 (어림). 셀 수 없으면 0 */
+		private static int allocMinutes(Map<?, ?> alloc, Map<String, Object> item) {
+			int need = needMinutes(text(alloc.get("rangeText")), item);
+			return need == 0 ? 0 : Math.max(1, (int) Math.round(need * shareOf(alloc)));
 		}
 	 
 		private static String slotKey(Slot s) {
@@ -1943,6 +2080,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			LocalDate day;
 			int minutes;
 			List<Slot> slots;                // 그날 슬롯 목록 (여기에 더한다)
+			boolean eve;                     // 이 과목 시험 전날. 그날 시간을 모두 이 과목 할 일로 채운다
 		}
 	 
 		/** 구간 안에서 항목 하나의 배분 상태 */
@@ -2033,7 +2171,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				if ("FINAL_CHECK".equals(text(sec.get("kind")))) continue;
 				Map<String, Object> a = allocOf(sec, key);
 				if (a == null) continue;
-				int need = needMinutes(text(a.get("rangeText")), item);
+				int need = allocMinutes(a, item);
 				if (need == 0) return 0;
 				sum += need;
 			}
@@ -2055,6 +2193,32 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		 * - 끝낼 날이 있는 항목은 그날까지만 넣고 그만큼 촘촘하게 넣는다
 		 * - 날마다 몫을 쌓아 두고 쪽·강·Day 하나를 할 만큼 쌓이면 준다. 5분짜리 할 일이 생기지 않게 한다
 		 */
+		/**
+		 * 시험 전날 하루를 이 구간 항목들로 다 채운다. 남는 시간을 두지 않는다.
+		 * 분량이 큰 항목부터 한 할 일이 SLOT_MIN 이상이 되게 고르고, 분량에 비례해 나눈다. 준 만큼 항목의 분량에서 뺀다
+		 */
+		private static void fillEve(String code, Map<String, Object> sec, Room room, List<Work> works) {
+			List<Work> open = new ArrayList<>();
+			for (Work w : works) if (w.until == null || !room.day.isAfter(w.until)) open.add(w);
+			if (open.isEmpty() || room.minutes <= 0) return;
+			open.sort((x, y) -> Double.compare(y.need, x.need));
+			List<Work> picked = open.subList(0, Math.max(1, Math.min(open.size(), room.minutes / SLOT_MIN)));
+			Map<String, Integer> weights = new LinkedHashMap<>();
+			for (Work w : works) {                                           // 항목 순서대로
+				if (picked.contains(w)) weights.put(w.key, (int) Math.max(1, Math.round(w.need * 100)));
+			}
+			Map<String, Integer> share = splitByWeight(room.minutes, weights);
+			for (Work w : works) {
+				int m = share.getOrDefault(w.key, 0);
+				if (m <= 0) continue;
+				Slot s = newSlot(code, w.key, sec, false);
+				s.minutes = m;
+				room.slots.add(s);
+				w.count++;
+				w.need = Math.max(0, w.need - m);
+			}
+		}
+
 		private static void fillSection(String code, Map<String, Object> sec, List<Room> rooms, Map<String, Map<String, Object>> items,
 				List<Map<String, Object>> sections) {
 			boolean check = "FINAL_CHECK".equals(text(sec.get("kind")));
@@ -2068,7 +2232,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				Work w = new Work();
 				w.key = key;
 				String range = text(((Map<?, ?>) a).get("rangeText"));
-				w.need = check ? reviewMinutes(key, sections, item) : needMinutes(range, item);
+				w.need = check ? reviewMinutes(key, sections, item) : allocMinutes((Map<?, ?>) a, item);
 				int[] r = check ? null : sliceRange(range);              // 복습은 쪽·단원으로 자르지 않는다
 				if (r != null && !isBigUnit(range)) w.units = r[1] - r[0] + 1;
 				String until = item == null || check ? "" : text(item.get("targetEndDate"));
@@ -2077,6 +2241,17 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 			for (Work w : works) {
 				if (w.need <= 0) w.need = (double) roomSum / works.size();   // 분량을 셀 수 없는 항목은 시간을 항목 수로 나눈 몫만큼 한다
+			}
+			// 시험 전날은 그날 시간을 모두 다음 날 시험 과목(이 과목)에 쓴다. 전날을 먼저 채우고 남은 분량을 다른 날에 나눈다
+			List<Room> eves = new ArrayList<>();
+			for (Room r : rooms) if (r.eve) eves.add(r);
+			if (!eves.isEmpty()) {
+				for (Room r : eves) fillEve(code, sec, r, works);
+				rooms = new ArrayList<>(rooms);
+				rooms.removeAll(eves);
+				if (rooms.isEmpty()) return;
+			}
+			for (Work w : works) {
 				w.left = w.need;
 				if (w.until != null && rooms.get(0).day.isAfter(w.until)) w.until = null;   // 이 구간에서는 끝낼 날을 지킬 수 없으면 구간 전체를 쓴다
 				int most = 0;
@@ -2277,6 +2452,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				room.day = day;
 				room.minutes = intOf(((Map<?, ?>) days.get(i).get("minutes")).get(code));
 				room.slots = perDay.get(i);
+				room.eve = Boolean.TRUE.equals(days.get(i).get("eve"));
 				List<Slot> mine = new ArrayList<>();
 				for (Slot s : room.slots) {
 					if (!code.equals(s.code)) continue;
@@ -2289,6 +2465,13 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				if (room.minutes > 0) rooms.add(room);
 			}
 			if (rooms.isEmpty()) return;
+			Map<Slot, String[]> cut = new IdentityHashMap<>();               // 처음에 나눈 범위. 되돌릴 때 이어진 다른 구간의 범위도 되돌린다
+			for (List<Slot> slots : perDay) {
+				for (Slot s : slots) if (s.shared && code.equals(s.code)) cut.put(s, new String[] { s.piece, s.pages, s.sub, s.subMore });
+			}
+			for (List<Slot> slots : before.values()) {
+				for (Slot s : slots) if (s.shared) cut.put(s, new String[] { s.piece, s.pages, s.sub, s.subMore });
+			}
 			fillSection(code, sec, rooms, itemsOf.getOrDefault(code, new HashMap<>()), sectionsOf.get(code));
 			cutRanges(perDay, itemsOf, code + "|" + sectionNo + "|");
 	 
@@ -2313,19 +2496,29 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					for (Slot s : before.get(i)) s.minutes = Math.max(s.minutes, share.get(s.itemKey));
 					perDay.get(i).addAll(before.get(i));                    // 범위도 처음에 나눈 그대로다
 				}
+				cut.forEach((s, c) -> {
+					s.piece = c[0];
+					s.pages = c[1];
+					s.sub = c[2];
+					s.subMore = c[3];
+				});
 			}
 			for (List<Slot> slots : perDay) slots.sort(Comparator.comparingInt(s -> s.seedId == null ? 0 : 1));   // 제안은 할 일 뒤에 (순서는 유지된다)
 		}
 	 
-		/** 같은 (과목, 구간, 항목)의 슬롯을 날짜순으로 모아 구간 범위를 앞에서부터 나눠 준다. slotKey가 only로 시작하는 것만 나눈다(빈 문자열이면 모두) */
+		/**
+		 * 같은 (과목, 구간, 항목)의 슬롯을 날짜순으로 모아 구간 범위를 앞에서부터 나눠 준다. slotKey가 only로 시작하는 것만 나눈다(빈 문자열이면 모두).
+		 * 같은 범위를 여러 구간에 나눠 하는 항목(shared)은 구간을 이어서 나눈다. 한 구간만 다시 나눌 때도 이어진 구간을 함께 나눈다
+		 */
 		private static void cutRanges(List<List<Slot>> perDay, Map<String, Map<String, Map<String, Object>>> itemsOf, String only) {
 			Map<String, List<Slot>> sameItem = new LinkedHashMap<>();
 			for (List<Slot> ds : perDay) {
 				for (Slot s : ds) {
-					if (s.itemKey.isEmpty() || "FINAL_CHECK".equals(s.kind) || !slotKey(s).startsWith(only)) continue;
+					if (s.itemKey.isEmpty() || "FINAL_CHECK".equals(s.kind)) continue;
+					if (!slotKey(s).startsWith(only) && !(s.shared && only.startsWith(s.code + "|"))) continue;
 					s.piece = s.pages = s.sub = null;                        // 다시 나눌 때 앞에서 나눈 값이 남지 않게
 					s.subMore = "";
-					sameItem.computeIfAbsent(slotKey(s), k -> new ArrayList<>()).add(s);
+					sameItem.computeIfAbsent(s.shared ? s.code + "|" + s.itemKey + "|" + s.range : slotKey(s), k -> new ArrayList<>()).add(s);
 				}
 			}
 			for (List<Slot> g : sameItem.values()) {
@@ -2346,7 +2539,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				String key = text(((Map<?, ?>) a).get("itemKey"));
 				Map<String, Object> item = items.get(key);
 				if (!check && isFixedLecture(item)) continue;
-				int need = check ? reviewMinutes(key, sections, item) : needMinutes(text(((Map<?, ?>) a).get("rangeText")), item);
+				int need = check ? reviewMinutes(key, sections, item) : allocMinutes((Map<?, ?>) a, item);
 				if (need == 0) {
 					load.need = 0;
 					return load;
@@ -2554,11 +2747,12 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		/**
 		 * 제안을 넣는 순서. 작을수록 먼저 넣는다.
 		 * 정해 둔 순서: 내신은 레벨테스트 → 족보 기반 → 범위, 정시는 레벨테스트 → 약점 기반 → 유사 문제.
-		 * 약점 기반·유사 문제는 아직 만들지 않는다. 생기면 레벨테스트 다음 순서로 넣는다
+		 * 약점 기반은 2, 유사 문제는 3(둘 다 범위 제안처럼 고르게 넣는다)
 		 */
 		private static int suggestRank(Map<String, Object> sg) {
 			String origin = text(sg.get("originType"));
-			return "LEVEL_TEST".equals(origin) ? 0 : "JOKBO".equals(origin) ? 1 : 9;
+			return "LEVEL_TEST".equals(origin) ? 0 : "JOKBO".equals(origin) ? 1 : PlanWeakService.ORIGIN.equals(origin) ? 2
+					: PlanSimilarService.ORIGIN.equals(origin) ? 3 : 9;
 		}
 	 
 		/**
@@ -2566,7 +2760,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		 * - 먼저 같은 과목의 남는 시간에 넣고, 못 넣은 제안은 같은 날 다른 과목의 남는 시간을 받아 넣는다 (시험 전날은 빼고)
 		 * - 과목마다 하루 1개, 하루 전체 2개, 과목의 남는 시간 절반까지. 점검 구간에는 넣지 않는다
 		 * - 시험 전날은 점검 구간이어도 다음 날 시험 과목의 제안만 넣는다. 절반 제한 없이 남는 시간에 들어가면 넣는다
-		 * - 레벨테스트는 앞쪽부터, 범위 제안은 그 단원을 공부한 뒤에 고르게 넣는다
+		 * - 레벨테스트는 앞쪽부터, 범위 제안은 그 단원을 공부한 뒤에 고르게 넣는다. 약점 제안은 레벨테스트 다음 날부터 고르게 넣는다
+		 * - 유사 문제는 같은 단원의 약점 제안이 들어간 날 다음 날부터 넣는다
 		 * - 족보는 그 단원을 공부한 뒤, 점검 구간 전의 뒤쪽 날부터 넣는다
 		 * - 자리가 없으면 넣지 않는다. 그 제안은 제안 칸에 남는다
 		 */
@@ -2577,7 +2772,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			for (Map<String, Object> sg : all) {
 				if (!Boolean.TRUE.equals(sg.get("recommended"))) continue;
 				order.add(sg);
-				if (suggestRank(sg) == 9) scopeCount.merge(text(sg.get("subject")), 1, Integer::sum);
+				if (suggestRank(sg) >= 2) scopeCount.merge(text(sg.get("subject")), 1, Integer::sum);   // 고르게 퍼뜨리는 제안 (범위·약점)
 			}
 			if (order.isEmpty()) return;
 			order.sort(Comparator.<Map<String, Object>>comparingInt(sg -> suggestRank(sg))
@@ -2613,6 +2808,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			Map<String, List<Integer>> usedDays = new HashMap<>();           // 과목마다 제안을 넣은 날 번호
 			Map<String, Integer> afterLevel = new HashMap<>();               // 과목마다 마지막 레벨테스트 제안 다음 날 번호
 			Map<String, Integer> scopeNo = new HashMap<>();
+			Map<String, Integer> weakAt = new HashMap<>();                  // "과목|단원" → 약점 제안을 넣은 날 번호
 			List<Map<String, Object>> todo = new ArrayList<>(order);
 			todo.addAll(order);                                              // 첫 바퀴는 같은 과목의 시간, 둘째 바퀴는 못 넣은 제안만 다른 과목의 시간
 			Set<Map<String, Object>> placed = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -2636,6 +2832,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					int start = afterLevel.getOrDefault(code, 0), last = spare.length - 1;
 					while (last > start && spare[last] == 0) last--;
 					spread = start + (last - start + 1) * no / scopeCount.get(code);   // 남은 기간을 제안 수로 나눈 자리
+					if (suggestRank(sg) == 3) from = Math.max(from, weakAt.getOrDefault(code + "|" + text(sg.get("topic")), -1) + 1);
 				}
 				List<Integer> used = usedDays.computeIfAbsent(code, k -> new ArrayList<>());
 				int at = -1;
@@ -2661,6 +2858,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				perDayCount[at]++;
 				used.add(at);
 				if (levelTest) afterLevel.merge(code, at + 1, Math::max);
+				if (suggestRank(sg) == 2) weakAt.put(code + "|" + text(sg.get("topic")), at);
 			}
 		}
 	 
@@ -2701,7 +2899,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			return -1;
 		}
 	 
-		/** 범위 제안의 단원을 내 할 일에서 마지막으로 공부하는 날 번호. 찾을 수 없으면 -1 */
+		/** 범위·족보 제안의 단원을 내 할 일에서 마지막으로 공부하는 날 번호. 할 일의 범위가 쪽이면 목차의 쪽으로 단원을 찾는다. 찾을 수 없으면 -1 */
 		private static int studiedDay(Map<String, Object> sg, String code, List<List<Slot>> perDay, Map<String, Map<String, Map<String, Object>>> itemsOf) {
 			String key = text(sg.get("itemKey")), topic = text(sg.get("topic"));
 			Map<String, Object> item = itemsOf.getOrDefault(code, new HashMap<>()).get(key);
@@ -2710,7 +2908,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			for (int i = 0; i < perDay.size(); i++) {
 				for (Slot s : perDay.get(i)) {
 					if (!code.equals(s.code) || !key.equals(s.itemKey) || "FINAL_CHECK".equals(s.kind)) continue;
-					if (tocUnitsInRange(item.get("toc"), unitRange(shownRange(s))).contains(topic)) last = i;
+					String range = shownRange(s);
+					if (tocUnitsInRange(item.get("toc"), unitRange(range)).contains(topic) || pagesTouch(item.get("toc"), range, topic)) last = i;
 				}
 			}
 			return last;
@@ -2857,6 +3056,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 						room.day = day;
 						room.minutes = rest;
 						room.slots = slots;
+						room.eve = Boolean.TRUE.equals(row.get("eve"));
 						roomsOf.computeIfAbsent(code + "|" + intOf(sec.get("sectionNo")), k -> new ArrayList<>()).add(room);
 					}
 				}
@@ -3078,16 +3278,21 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					}
 
 					boolean isJokbo = "NAESIN".equals(planType) && "JOKBO".equals(text(sg.get("originType")));
+					boolean isWeak = "JEONGSI".equals(planType) && PlanWeakService.ORIGIN.equals(text(sg.get("originType")));
+					boolean isSimilar = "JEONGSI".equals(planType) && PlanSimilarService.ORIGIN.equals(text(sg.get("originType")));
 
 					PlanSuggestion ps = PlanSuggestion.builder()
 					        .subjectPlan(sp)
 
 					        .originType(isLevelTest
-					                ? "LEVEL_TEST" : isJokbo ? "JOKBO" : "SCOPE")
+					                ? "LEVEL_TEST" : isJokbo ? "JOKBO" : isWeak ? PlanWeakService.ORIGIN : isSimilar ? PlanSimilarService.ORIGIN : "SCOPE")
 
 					        // 족보에 자주 나온 유형. 개념 카드를 만들 때 쓴다 (jokboKindsOf)
 					        .concept(isJokbo && sg.get("jokboKinds") instanceof List
-					                ? json(Map.of("jokboKinds", sg.get("jokboKinds"))) : null)
+					                ? json(Map.of("jokboKinds", sg.get("jokboKinds")))
+					                // 유사 문제: 다시 볼 오답노트. 개념 카드를 만들 때 문제를 읽어 카드의 sources로 옮긴다
+					                : isSimilar && sg.get("wrongNoteIds") instanceof List
+					                ? json(Map.of("wrongNoteIds", sg.get("wrongNoteIds"))) : null)
 
 					        .levelTestSessionId(levelTestSessionId)
 

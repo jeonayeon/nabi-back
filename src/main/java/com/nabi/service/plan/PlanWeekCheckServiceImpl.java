@@ -487,7 +487,7 @@ public class PlanWeekCheckServiceImpl implements PlanWeekCheckService {
 		Map<String, Object> res;
 		boolean fallback;
 		try {
-			res = pythonClient.post("/weekCheck", py);
+			res = pythonClient.post(PlanAiFeature.WEEKCHECK, "/weekCheck", py);
 			fallback = Boolean.TRUE.equals(res.get("fallback"));
 		} catch (Exception e) {
 			e.printStackTrace();
