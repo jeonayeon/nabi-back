@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.plan.PlanMakeService;
+import com.nabi.service.plan.PlanMembershipService;
 import com.nabi.service.plan.PlanStudyService;
 
 /**
@@ -28,6 +30,15 @@ public class PlanController {
 	
 	@Autowired
 	private PlanStudyService planStudyService;
+
+	@Autowired
+	private PlanMembershipService planMembershipService;
+
+	//플래너 입구에서 프리미엄 멤버십 확인: {"premium": true/false, "endAt": 끝나는 시간}
+	@GetMapping("/plan/membership")
+	public ResponseEntity<Map<String, Object>> membership(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+		return ResponseEntity.ok(planMembershipService.info(principalDetails.getMember().getMemberId()));
+	}
 
 	//ai제안 개념 만들기: 저장된 카드가 있으면 그대로, 없으면 AI로 만들어 저장한다. 응답의 planType으로 화면 테마를 고른다
 	@PostMapping("/plan/study/concept")
