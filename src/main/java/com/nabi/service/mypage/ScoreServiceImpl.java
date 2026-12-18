@@ -19,10 +19,12 @@ import com.nabi.entity.MockScore;
 import com.nabi.entity.MockScoreArea;
 import com.nabi.entity.SchoolScore;
 import com.nabi.entity.SchoolScoreSubject;
+import com.nabi.entity.Subject;
 import com.nabi.repository.MockScoreAreaRepository;
 import com.nabi.repository.MockScoreRepository;
 import com.nabi.repository.SchoolScoreRepository;
 import com.nabi.repository.SchoolScoreSubjectRepository;
+import com.nabi.repository.SubjectRepository;
 
 @Service
 @Transactional
@@ -36,6 +38,8 @@ public class ScoreServiceImpl implements ScoreService {
 	private MockScoreAreaRepository mockScoreAreaRepository;
 	@Autowired
 	private MockScoreRepository mockScoreRepository;
+	@Autowired
+	private SubjectRepository subjectRepository;
 	
 	// 내신 성적 등록
 	// 학기 + 과목 저장 중 하나라도 실패하면 전부 취소
@@ -81,7 +85,9 @@ public class ScoreServiceImpl implements ScoreService {
 			s.setMemberId(memberId);
 			s.setSchoolGrade(schoolGrade);
 			s.setSemester(semester);
-			schoolScoreSubjectRepository.save(s.toEntity());
+			SchoolScoreSubject subject = s.toEntity();
+			subject.setSubjectCode(subjectOf(s.getSubjectCode(), s.getSubject())); // 과목 코드 연결
+			schoolScoreSubjectRepository.save(subject);
 		}
 		return score.getScoreId();
 	}
@@ -243,6 +249,7 @@ public class ScoreServiceImpl implements ScoreService {
 		subjectDto.setSemester(schoolScore.getSemester());
 		
 		SchoolScoreSubject subject = subjectDto.toEntity();
+		subject.setSubjectCode(subjectOf(subjectDto.getSubjectCode(), subjectDto.getSubject())); // 과목 코드 연결
 		schoolScoreSubjectRepository.save(subject);
 		recalcNaesin(schoolScore); // 평균계산다시
 		return subject.getSubjectScoreId();
@@ -256,6 +263,7 @@ public class ScoreServiceImpl implements ScoreService {
 				.orElseThrow(() -> new Exception("과목 성적 오류"));
 		
 		subject.setSubject(subjectDto.getSubject());
+		subject.setSubjectCode(subjectOf(subjectDto.getSubjectCode(), subjectDto.getSubject())); // 과목 코드도 수정
 		subject.setSubjectType(subjectDto.getSubjectType());
 		subject.setCredit(subjectDto.getCredit());
 		subject.setRankGrade(subjectDto.getRankGrade());
@@ -276,6 +284,36 @@ public class ScoreServiceImpl implements ScoreService {
 		SchoolScore schoolScore = subject.getSchoolScore();
 		schoolScoreSubjectRepository.delete(subject);
 		recalcNaesin(schoolScore);
+	}
+	
+	// 과목 이름 → 과목 코드 (subject 테이블: KOREAN, MATH, ENGLISH)
+	// 세부 과목 이름(수학Ⅰ, 확률과 통계, 문학 등)에 들어 있는 글자로 판단 - 국·수·영 말고는 null
+	private static final String[] ENGLISH_KEYS = {"영어", "영미"};
+	private static final String[] MATH_KEYS = {"수학", "대수", "미적분", "확률", "통계", "기하"};
+	private static final String[] KOREAN_KEYS = {"국어", "문학", "독서", "화법", "작문", "언어", "매체", "고전"};
+
+	private String codeOfName(String name) {
+		if(name == null) return null;
+		String n = name.replaceAll("\\s", ""); // "확률과 통계" → "확률과통계"
+		// 영어를 먼저 봄 - "영어 독해와 작문"(작문), "영미 문학 읽기"(문학)가 국어로 잡히지 않게
+		if(containsAny(n, ENGLISH_KEYS)) return "ENGLISH";
+		if(containsAny(n, MATH_KEYS)) return "MATH";
+		if(containsAny(n, KOREAN_KEYS)) return "KOREAN";
+		return null;
+	}
+
+	private boolean containsAny(String s, String[] keys) {
+		for(String k : keys) {
+			if(s.contains(k)) return true;
+		}
+		return false;
+	}
+
+	// 과목 엔티티 찾기 - 코드가 오면 코드로, 안 오면 과목 이름으로 (못 찾으면 null - 과목 이름만으로 저장)
+	private Subject subjectOf(String code, String name) {
+		String c = (code == null || code.trim().isEmpty()) ? codeOfName(name) : code.trim();
+		if(c == null) return null;
+		return subjectRepository.findById(c).orElse(null);
 	}
 	
 	// 학기 평균 다시 계산
@@ -382,10 +420,5 @@ public class ScoreServiceImpl implements ScoreService {
 		}
 		mock.setAvgGrade(cnt == 0 ? null : sum.divide(BigDecimal.valueOf(cnt), 2, RoundingMode.HALF_UP));
 	}
-
-	
-	
-	
-	
 
 }
