@@ -281,7 +281,7 @@ public class PlanEditServiceImpl implements PlanEditService {
 	}
 
 	private static SubjectPlan subjectPlan(Plan plan, String code) {
-		SubjectPlan sp = "KOR".equals(code) ? plan.getKorSubjectPlan() : "ENG".equals(code) ? plan.getEngSubjectPlan()
+		SubjectPlan sp = "KOREAN".equals(code) ? plan.getKorSubjectPlan() : "ENGLISH".equals(code) ? plan.getEngSubjectPlan()
 				: "MATH".equals(code) ? plan.getMathSubjectPlan() : null;
 		if (sp == null) throw new IllegalArgumentException("이 플랜에 없는 과목입니다: " + code);
 		return sp;
@@ -380,8 +380,8 @@ public class PlanEditServiceImpl implements PlanEditService {
 	/** 과목 플랜 id → 과목 코드 */
 	private static Map<Long, String> subjectOf(Plan plan) {
 		Map<Long, String> map = new LinkedHashMap<>();
-		put(map, plan.getKorSubjectPlan(), "KOR");
-		put(map, plan.getEngSubjectPlan(), "ENG");
+		put(map, plan.getKorSubjectPlan(), "KOREAN");
+		put(map, plan.getEngSubjectPlan(), "ENGLISH");
 		put(map, plan.getMathSubjectPlan(), "MATH");
 		return map;
 	}
