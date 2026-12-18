@@ -26,6 +26,8 @@ import com.nabi.entity.LevelTestAnswer;
 import com.nabi.entity.LevelTestSession;
 
 import com.nabi.repository.WrongNoteRepository;
+import com.nabi.repository.CreditHistoryRepository;
+import com.nabi.service.credit.CreditUsageService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
@@ -36,6 +38,10 @@ public class WrongNoteRetryTransactionService {
 
     private final WrongNoteRepository wrongNoteRepository;
     private final ObjectMapper objectMapper;
+    
+    // 크레딧 처리
+    private final CreditUsageService creditUsageService;
+    private final CreditHistoryRepository creditHistoryRepository;
     
     // 영속성 컨텍스트 관리 및 최신 DB 데이터 조회
     @PersistenceContext
@@ -216,11 +222,30 @@ public class WrongNoteRetryTransactionService {
     // ========================================
     // 3. 재풀이 채점 완료 및 DB 갱신
     // ========================================
-    @Transactional
-    public WrongNoteRetryResponseDto completeRetry(
-            RetryContext context,
-            boolean isCorrect,
-            String feedback
+	 // 기존 객관식 자체 채점용
+	    @Transactional
+	    public WrongNoteRetryResponseDto completeRetry(
+	            RetryContext context,
+	            boolean isCorrect,
+	            String feedback
+	    ) {
+	
+	        return completeRetry(
+	                context,
+	                isCorrect,
+	                feedback,
+	                null
+	        );
+	    }
+	
+	
+	    // AI 재채점 크레딧 연동용
+	    @Transactional
+	    public WrongNoteRetryResponseDto completeRetry(
+	            RetryContext context,
+	            boolean isCorrect,
+	            String feedback,
+	            String creditRequestKey
     ) {
 
     	// 3-1. 동일 오답노트 쓰기 잠금
@@ -295,6 +320,15 @@ public class WrongNoteRetryTransactionService {
 
         // 3-7. 변경 내용 DB 반영
         wrongNoteRepository.saveAndFlush(note);
+        
+        // AI 재채점 크레딧 차감 확정
+        if (creditRequestKey != null) {
+
+            creditUsageService.completeInTransaction(
+                    context.getMemberId(),
+                    creditRequestKey
+            );
+        }
 
         // 3-8. 남은 재풀이 횟수 계산
         int remainingRetryCount = Math.max(
@@ -724,4 +758,113 @@ public class WrongNoteRetryTransactionService {
 
         return null;
     }
+    
+	 // ========================================
+	 // 12. AI 재채점 크레딧 선차감
+	 // ========================================
+	 @Transactional
+	 public String reserveAiRetry(RetryContext context) {
+	
+	     // 오답노트 쓰기 잠금
+	     WrongNote note = wrongNoteRepository
+	             .findByIdAndMemberIdForUpdate(
+	                     context.getWrongNoteId(),
+	                     context.getMemberId()
+	             )
+	             .orElseThrow(() -> new ResponseStatusException(
+	                     HttpStatus.NOT_FOUND,
+	                     "오답노트가 존재하지 않습니다."
+	             ));
+	
+	     // 최신 DB 상태 조회
+	     entityManager.refresh(
+	             note,
+	             LockModeType.PESSIMISTIC_WRITE
+	     );
+	
+	     // 출처 및 재풀이 상태 재검증
+	     validateProblemWrongNote(note);
+	
+	     validateRetryState(
+	             note,
+	             context.getExpectedRetryCount()
+	     );
+	
+	     // 과목별 크레딧 정책 결정
+	     String featureCode;
+	
+	     switch (context.getSubjectCode()) {
+	
+	         case "KOR":
+	         case "ENG":
+	             featureCode = "AI_GRADING_DESCRIPTIVE";
+	             break;
+	
+	         case "MATH":
+	             featureCode = "AI_GRADING_MATH";
+	             break;
+	
+	         default:
+	             throw new ResponseStatusException(
+	                     HttpStatus.BAD_REQUEST,
+	                     "지원하지 않는 과목입니다."
+	             );
+	     }
+	
+	     // 오답노트 및 재풀이 회차별 식별키
+	     String baseKey =
+	             "WRONG_RETRY:"
+	             + context.getWrongNoteId()
+	             + ":"
+	             + (context.getExpectedRetryCount() + 1);
+	
+	     int requestNo = 1;
+	
+	     while (true) {
+	
+	         String requestKey =
+	                 baseKey + ":" + requestNo;
+	
+	         String eventSuffix =
+	                 context.getMemberId()
+	                 + ":"
+	                 + requestKey;
+	
+	         boolean used =
+	                 creditHistoryRepository.existsByEventKey(
+	                         "USE:" + eventSuffix
+	                 );
+	
+	         // 새로운 요청이면 크레딧 선차감
+	         if (!used) {
+	
+	             creditUsageService.reserveInTransaction(
+	                     context.getMemberId(),
+	                     featureCode,
+	                     1,
+	                     requestKey
+	             );
+	
+	             return requestKey;
+	         }
+	
+	         // 이미 복구된 요청이면 새로운 번호 사용
+	         boolean refunded =
+	                 creditHistoryRepository.existsByEventKey(
+	                         "REFUND:" + eventSuffix
+	                 );
+	
+	         if (refunded) {
+	
+	             requestNo++;
+	             continue;
+	         }
+	
+	         // 진행 중이거나 이미 완료된 동일 회차 차단
+	         throw new ResponseStatusException(
+	                 HttpStatus.CONFLICT,
+	                 "이미 처리 중이거나 완료된 AI 재채점 요청입니다."
+	         );
+	     }
+	 }
 }

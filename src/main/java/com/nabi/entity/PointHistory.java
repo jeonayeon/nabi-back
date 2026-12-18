@@ -58,7 +58,7 @@ public class PointHistory {
 	@Column(name = "ref_id")
 	private Long refId;
 
-	@Column(name = "event_key", length = 150, nullable = false)
+	@Column(name = "event_key", length = 150, nullable = false, unique = true)
 	private String eventKey;
 
 	@ManyToOne(fetch = FetchType.LAZY)

@@ -32,8 +32,8 @@ public class FileValidationUtil {
     // 이미지 최대 전체 픽셀 수 (2,000만 픽셀)
     private static final long MAX_IMAGE_PIXELS = 20000000L;
     
-    // PDF 최대 페이지 수
-    private static final int MAX_PDF_PAGE_COUNT = 5;
+    // 개별 PDF 및 전체 PDF 최대 페이지 수
+    private static final int MAX_PDF_PAGE_COUNT = 10;
 
 	 // ========================================
 	 // 1. 실제 파일 내용 검증
@@ -199,7 +199,8 @@ public class FileValidationUtil {
 	         // 개별 PDF 페이지 수 제한
 	         if (pageCount > MAX_PDF_PAGE_COUNT) {
 	             throw new IllegalArgumentException(
-	                     "PDF 파일은 최대 5페이지까지 업로드할 수 있습니다.");
+	                     "PDF 파일은 최대 " + MAX_PDF_PAGE_COUNT
+	                             + "페이지까지 업로드할 수 있습니다.");
 	         }
 	
 	         // 검증된 PDF 페이지 수 반환
@@ -264,11 +265,11 @@ public class FileValidationUtil {
 	// 5. 전체 PDF 페이지 수 검증
 	// ========================================
 	public void validateTotalPdfPages(int totalPageCount) {
-
-	    if (totalPageCount > MAX_PDF_PAGE_COUNT) {
-
-	        throw new IllegalArgumentException(
-	                "전체 PDF 페이지 수는 최대 5페이지까지 허용됩니다.");
-	    }
+		if (totalPageCount > MAX_PDF_PAGE_COUNT) {
+			throw new IllegalArgumentException(
+	           "전체 PDF 페이지 수는 최대 "
+	        		   + MAX_PDF_PAGE_COUNT
+		               + "페이지까지 허용됩니다.");
+		   }
 	}
 }

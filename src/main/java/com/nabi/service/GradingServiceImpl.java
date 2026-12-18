@@ -15,13 +15,23 @@ import com.nabi.dto.grading.GradingStartContextDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.UUID;
+
+import com.nabi.dto.grading.AiGradingUsageDto;
+import com.nabi.service.aiLog.AiLogService;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class GradingServiceImpl implements GradingService {
 
-    private final GradingTransactionService gradingTransactionService;
-    private final AiGradingClient aiGradingClient;
+	private final GradingTransactionService
+    gradingTransactionService;
+
+	private final AiGradingClient aiGradingClient;
+	
+	//AI 호출 사용량 저장
+	private final AiLogService aiLogService;
 
     // ========================================
     // 1. AI 채점 요청 처리
@@ -74,8 +84,17 @@ public class GradingServiceImpl implements GradingService {
                 );
             }
 
+            // AI 채점 요청 시작 시간
+            long aiStartTime = System.nanoTime();
+
+            // Python AI 채점 API 호출
             AiGradingResponseDto aiResponse =
                     aiGradingClient.grade(aiRequest);
+
+            // AI 채점 API 응답 시간 (초)
+            double elapsedSeconds =
+                    (System.nanoTime() - aiStartTime)
+                    / 1_000_000_000.0;
 
             // ========================================
             // 3. AI 채점 성공 여부 검증
@@ -88,6 +107,13 @@ public class GradingServiceImpl implements GradingService {
                         "AI 채점이 정상적으로 완료되지 않았습니다."
                 );
             }
+            
+            // AI 채점 토큰 및 비용 저장
+            saveGradingUsage(
+                context,
+                aiResponse,
+                elapsedSeconds
+            );
 
             // ========================================
             // 4. 채점 결과 DB 저장
@@ -219,5 +245,70 @@ public class GradingServiceImpl implements GradingService {
                 .message(message)
                 .build();
     }
+ // ========================================
+ // AI 채점 사용량 저장
+ // ========================================
+
+ private void saveGradingUsage(
+
+     GradingStartContextDto context,
+     AiGradingResponseDto response,
+     double elapsedSeconds
+
+ ) {
+
+     AiGradingUsageDto usage = response.getUsage();
+
+     if (usage == null) {
+
+         log.warn(
+             "AI 채점 사용량 누락 - attemptId: {}",
+             context.getAttemptId()
+         );
+
+         return;
+     }
+
+     try {
+
+         String requestId =
+             "grading:"
+             + context.getAttemptId()
+             + ":"
+             + UUID.randomUUID();
+
+         String model =
+             usage.getModel() == null
+                 ? "unknown"
+                 : usage.getModel();
+
+         aiLogService.recordUsage(
+
+             context.getMemberId(),
+
+             "AI_GRADING",
+
+             requestId,
+
+             model,
+
+             usage.getInputTokens(),
+
+             usage.getOutputTokens(),
+
+             elapsedSeconds
+
+         );
+
+     } catch (Exception e) {
+
+         // 로그 저장 실패가 채점에 영향을 주지 않도록 처리
+         log.error(
+             "AI 채점 사용량 저장 실패 - attemptId: {}",
+             context.getAttemptId(),
+             e
+         );
+     }
+ }
 
 }

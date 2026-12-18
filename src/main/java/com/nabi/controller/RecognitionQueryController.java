@@ -11,6 +11,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PostMapping;
+
+import com.nabi.service.RecognitionTransactionService;
+import com.nabi.dto.RecognitionJobDto;
 
 import com.nabi.dto.recognition.RecognitionStatusDto;
 import com.nabi.dto.recognition.RecognitionResultDto;
@@ -31,6 +35,9 @@ public class RecognitionQueryController {
 
     private final AuthenticatedMemberUtil
             authenticatedMemberUtil;
+    
+    private final RecognitionTransactionService
+    		recognitionTransactionService;
 
 
     // ========================================
@@ -127,4 +134,53 @@ public class RecognitionQueryController {
                 fileId
             );
     }
+    
+ // ========================================
+ // 인식 문항별 크레딧 재결제
+ // ========================================
+
+ @PostMapping("/recognition/jobs/{jobId}/payment")
+ public ResponseEntity<Void> settleRecognition(
+
+         Authentication authentication,
+
+         @PathVariable Long jobId) {
+
+     Long memberId =
+             authenticatedMemberUtil
+                 .getMemberId(authentication);
+
+     recognitionTransactionService.settleRecognition(
+             memberId,
+             jobId
+     );
+
+     return ResponseEntity.noContent().build();
+ }
+
+
+ // ========================================
+ // 미완료 인식 작업 조회
+ // ========================================
+
+ @GetMapping("/recognition/outstanding")
+ public ResponseEntity<RecognitionJobDto> getOutstandingJob(
+
+         Authentication authentication) {
+
+     Long memberId =
+             authenticatedMemberUtil
+                 .getMemberId(authentication);
+
+     RecognitionJobDto result =
+             recognitionTransactionService
+                 .getOutstandingJob(memberId);
+
+     if (result == null) {
+
+         return ResponseEntity.noContent().build();
+     }
+
+     return ResponseEntity.ok(result);
+ }
 }

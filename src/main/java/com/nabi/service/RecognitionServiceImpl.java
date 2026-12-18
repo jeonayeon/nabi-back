@@ -19,6 +19,10 @@ import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.RecognitionJobRepository;
 import com.nabi.repository.SubmissionFileRepository;
 
+import java.util.UUID;
+
+import com.nabi.dto.recognition.AiUsageDto;
+import com.nabi.service.aiLog.AiLogService;
 import com.nabi.util.FileStorageUtil;
 
 import lombok.RequiredArgsConstructor;
@@ -31,6 +35,8 @@ public class RecognitionServiceImpl
         implements RecognitionService {
 
     private final RecognitionJobRepository recognitionJobRepository;
+    
+    private final AiLogService aiLogService;
 
     private final ProblemSubmissionRepository problemSubmissionRepository;
 
@@ -158,6 +164,14 @@ public class RecognitionServiceImpl
 	                         subjectCode,
 	                         maxQuestions
 	                     );
+	             
+	             // AI 직접 입력 인식 사용량 저장
+	             saveRecognitionUsage(
+	                 submission,
+	                 jobId,
+	                 null,
+	                 result
+	             );
 	
 	             // 5. 직접 입력 인식 결과 DTO 생성
 	             RecognitionFileResultDto textResult =
@@ -168,10 +182,16 @@ public class RecognitionServiceImpl
 	
 	             // 6. 인식 결과 DB 저장
 	             recognitionTransactionService.saveRecognitionResult(
-	            	jobId,
-	            	List.of(textResult),
-	            	maxQuestions
-	            );
+	                 jobId,
+	                 List.of(textResult),
+	                 maxQuestions
+	             );
+
+	             // 실제 인식 문항 수에 따른 추가 결제
+	             trySettleRecognition(
+	                 submission.getMember().getMemberId(),
+	                 jobId
+	             );
 	
 	             // 7. 직접 입력 AI 인식 완료 로그
 	             log.info(
@@ -237,6 +257,14 @@ public class RecognitionServiceImpl
                             remainingQuestions
 
                         );
+                
+                // 파일별 AI 인식 사용량 저장
+                saveRecognitionUsage(
+                    submission,
+                    jobId,
+                    file.getFileId(),
+                    result
+                );
 
 
                 // 3-4. 파일별 인식 결과 저장
@@ -286,15 +314,17 @@ public class RecognitionServiceImpl
 
 
             recognitionTransactionService
-                .saveRecognitionResult(
+            .saveRecognitionResult(
+                jobId,
+                fileResults,
+                maxQuestions
+            );
 
-                    jobId,
-
-                    fileResults,
-
-                    maxQuestions
-
-                );
+	        // 실제 인식 문항 수에 따른 추가 결제
+	        trySettleRecognition(
+	            submission.getMember().getMemberId(),
+	            jobId
+	        );
 
 
             log.info(
@@ -326,5 +356,101 @@ public class RecognitionServiceImpl
             );
         }
     }
+    
+ // ========================================
+ // 인식 문항별 크레딧 추가 결제 요청
+ // ========================================
+
+ private void trySettleRecognition(
+         Long memberId,
+         Long jobId) {
+
+     try {
+
+         recognitionTransactionService
+             .settleRecognition(
+                 memberId,
+                 jobId
+             );
+
+         log.info(
+             "AI 인식 추가 결제 완료 - jobId: {}",
+             jobId
+         );
+
+     } catch (RuntimeException e) {
+
+         // 추가 결제 실패 시 저장된 인식 결과 유지
+         // PAYMENT_PENDING 상태에서 추후 재결제 가능
+
+         log.warn(
+             "AI 인식 추가 결제 미완료 - jobId: {}",
+             jobId,
+             e
+         );
+     }
+ }
+    
+ // ========================================
+ // AI 문제 인식 사용량 공통 저장
+ // ========================================
+
+ private void saveRecognitionUsage(
+
+     ProblemSubmission submission,
+     Long jobId,
+     Long fileId,
+     AiRecognitionResponseDto result
+
+ ) {
+
+     if (result == null || result.getUsage() == null) {
+
+         log.warn(
+             "AI 인식 사용량 누락 - jobId: {}",
+             jobId
+         );
+
+         return;
+     }
+
+     AiUsageDto usage = result.getUsage();
+
+     try {
+
+         String requestId =
+             "recognition:" + jobId
+             + ":" + (fileId == null ? "TEXT" : fileId)
+             + ":" + UUID.randomUUID();
+
+         aiLogService.recordUsage(
+
+             submission.getMember().getMemberId(),
+
+             "AI_RECOGNITION",
+
+             requestId,
+
+             usage.getModel(),
+
+             usage.getInputTokens(),
+
+             usage.getOutputTokens(),
+
+             usage.getElapsedSeconds()
+
+         );
+
+     } catch (Exception e) {
+
+         // 사용량 저장 실패가 문제 인식에 영향을 주지 않도록 처리
+         log.error(
+             "AI 인식 사용량 저장 실패 - jobId: {}, fileId: {}",
+             jobId,
+             fileId,
+             e
+         );
+     }
+ }
 
 }

@@ -11,6 +11,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class AiGradingUsageDto {
 
+	// 사용 AI 모델
+    private String model;
+
     // 입력 토큰 사용량
     private Long inputTokens;
 

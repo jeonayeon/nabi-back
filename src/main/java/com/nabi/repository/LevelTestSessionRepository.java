@@ -72,4 +72,12 @@ public interface LevelTestSessionRepository
         + "AND s.remainingSeconds IS NOT NULL"
     )
     List<Object[]> findAutoSubmitCandidates();
+    
+	// ========================================
+	// 6. 회원별 AI 분석 진행 여부 확인
+	// ========================================
+	boolean existsByMember_MemberIdAndStatus(
+	        Long memberId,
+	        String status
+	);
 }

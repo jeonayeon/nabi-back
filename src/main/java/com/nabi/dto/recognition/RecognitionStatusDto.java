@@ -16,6 +16,10 @@ public class RecognitionStatusDto {
     // 문제 제출 ID
     private Long submissionId;
 
+    // 제출 학습 유형 및 연결된 학습 ID (미완료 작업 이어하기)
+    private String learningType;
+    private Long studyId;
+
     // 인식 작업 ID
     private Long jobId;
 

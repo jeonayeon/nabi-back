@@ -55,6 +55,10 @@ public class SubmissionFile {
 
 	@Column(name = "file_size", nullable = false)
 	private Long fileSize;
+	
+	// 이미지 또는 PDF 실제 페이지 수
+	@Column(name = "page_count")
+	private Integer pageCount;
 
 	@Column(name = "sort_no", nullable = false)
 	private Integer sortNo;

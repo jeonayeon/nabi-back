@@ -30,6 +30,7 @@ import com.nabi.repository.RecognitionJobRepository;
 import com.nabi.repository.StudyRepository;
 import com.nabi.repository.SubjectRepository;
 import com.nabi.repository.SubmissionFileRepository;
+import com.nabi.service.credit.RecognitionCreditService;
 
 import com.nabi.util.FileStorageUtil;
 import com.nabi.util.FileValidationUtil;
@@ -37,6 +38,8 @@ import com.nabi.util.FileValidationUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.context.ApplicationEventPublisher;
 import com.nabi.event.RecognitionRequestedEvent;
 
@@ -54,13 +57,16 @@ public class ProblemUploadServiceImpl
     private final SubmissionFileRepository submissionFileRepository;
     private final RecognitionJobRepository recognitionJobRepository;
     
+    // 인식 크레딧 관리 서비스
+    private final RecognitionCreditService recognitionCreditService;
+    
     private final ApplicationEventPublisher eventPublisher;
 
     private final FileStorageUtil fileStorageUtil;
     private final FileValidationUtil fileValidationUtil;
 
     // 최대 업로드 파일 개수
-    private static final int MAX_FILE_COUNT = 5;
+    private static final int MAX_FILE_COUNT = 10;
 
     // 파일당 최대 용량 : 10MB
     private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
@@ -86,10 +92,28 @@ public class ProblemUploadServiceImpl
                     "회원 정보가 없습니다.");
         }
 
-        Member member = memberRepository.findById(memberId)
+        // 회원 단위 잠금 조회
+        Member member = memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "존재하지 않는 회원입니다."));
+
+        // 진행 중 또는 추가 결제 대기 작업 확인
+        List<RecognitionJob> outstandingJobs =
+                recognitionJobRepository.findOutstandingJobs(memberId);
+
+        if (!outstandingJobs.isEmpty()) {
+
+            RecognitionJob outstandingJob =
+                    outstandingJobs.get(0);
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "진행 중이거나 추가 결제가 필요한 인식 작업이 있습니다. "
+                    + "기존 작업을 먼저 완료해 주세요. "
+                    + "제출 ID: " + outstandingJob.getSubmissionId()
+            );
+        }
 
         // 1-3. 과목 정보 확인
         Subject subject = subjectRepository
@@ -105,6 +129,9 @@ public class ProblemUploadServiceImpl
         List<MultipartFile> files = request.getFiles() == null
                 ? Collections.emptyList()
                 : request.getFiles();
+
+        // 파일별 실제 업로드 페이지 수 관리
+        List<Integer> filePageCounts = new ArrayList<>();
         
 
 	     // IMAGE / PDF 입력인 경우에만 파일 검증
@@ -115,12 +142,23 @@ public class ProblemUploadServiceImpl
 	
 	         // 실제 파일 내용 검증
 	         for (MultipartFile file : files) {
-	
+
+	             // 파일 검증 및 PDF 실제 페이지 수 반환
+	             int validatedPageCount =
+	                     fileValidationUtil.validateFile(file);
+
 	             // PDF인 경우 페이지 수 누적
-	             totalPdfPages += fileValidationUtil.validateFile(file);
-	
+	             totalPdfPages += validatedPageCount;
+
 	             // 전체 PDF 페이지 수 검증
 	             fileValidationUtil.validateTotalPdfPages(totalPdfPages);
+
+	             // 이미지는 1페이지, PDF는 실제 페이지 수 저장
+	             filePageCounts.add(
+	                     validatedPageCount == 0
+	                             ? 1
+	                             : validatedPageCount
+	             );
 	         }
 	
 	         // 중복 파일 검증
@@ -213,6 +251,7 @@ public class ProblemUploadServiceImpl
                         .storageKey(storageKey)
                         .mimeType(file.getContentType())
                         .fileSize(file.getSize())
+                        .pageCount(filePageCounts.get(sortNo - 1))
                         .sortNo(sortNo)
                         .build();
 
@@ -229,22 +268,32 @@ public class ProblemUploadServiceImpl
         }
 
 
-        // ========================================
-        // 1-10. OCR 인식 작업 생성
-        // ========================================
-        RecognitionJob recognitionJob = RecognitionJob.builder()
-                .submissionId(submission.getSubmissionId())
-                .status("PENDING")
-                .build();
-
-        recognitionJob = recognitionJobRepository.save(recognitionJob);
-
-        // ========================================
-        // AI 인식 작업 이벤트 발행
-        // ========================================
-
-        // 개발 단계 임시 허용 문항 수
-        int maxQuestions = 30;
+	     // ========================================
+	     // 1-10. OCR 인식 작업 생성
+	     // ========================================
+	     RecognitionJob recognitionJob = RecognitionJob.builder()
+	             .submissionId(submission.getSubmissionId())
+	             .status("PENDING")
+	             .build();
+	
+	     recognitionJob = recognitionJobRepository.save(recognitionJob);
+	
+	
+	     // ========================================
+	     // 1-10-1. AI 인식 기본 크레딧 선차감
+	     // ========================================
+	     recognitionCreditService.reserveBase(
+	             memberId,
+	             recognitionJob.getJobId()
+	     );
+	
+	
+	     // ========================================
+	     // AI 인식 작업 이벤트 발행
+	     // ========================================
+	
+	     // 최대 인식 가능 문항 수
+	     int maxQuestions = 30;
 
         eventPublisher.publishEvent(
             new RecognitionRequestedEvent(
@@ -384,7 +433,7 @@ public class ProblemUploadServiceImpl
         if (files.size() > MAX_FILE_COUNT) {
 
             throw new IllegalArgumentException(
-                    "파일은 최대 5개까지 업로드할 수 있습니다.");
+            		"파일은 최대 " + MAX_FILE_COUNT + "개까지 업로드할 수 있습니다.");
         }
 
         // 개별 파일 검증

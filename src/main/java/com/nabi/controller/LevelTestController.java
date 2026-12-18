@@ -43,6 +43,9 @@ import com.nabi.service.LevelTestHistoryService;
 import com.nabi.dto.leveltest.LevelTestCompareResponseDto;
 import com.nabi.service.LevelTestCompareService;
 import org.springframework.web.bind.annotation.RequestParam;
+import com.nabi.dto.leveltest.LevelTestAnalysisCreditDto;
+
+import com.nabi.service.leveltest.LevelTestAnalysisCreditQueryService;
 
 import com.nabi.dto.leveltest.LevelTestResultResponseDto;
 import com.nabi.service.LevelTestResultService;
@@ -67,6 +70,8 @@ public class LevelTestController {
 	private final LevelTestHistoryService levelTestHistoryService;
 	
 	private final LevelTestCompareService levelTestCompareService;
+	
+	private final LevelTestAnalysisCreditQueryService levelTestAnalysisCreditQueryService;
 	
 	// ========================================
 	// 레벨테스트 응시 완료 여부 조회
@@ -369,5 +374,28 @@ public class LevelTestController {
 	            memberId,
 	            sessionId
 	    );
+	}
+	
+	// ========================================
+	// 레벨테스트 AI 분석 예상 크레딧 조회
+	// ========================================
+	@GetMapping("/analysis-credit")
+	public LevelTestAnalysisCreditDto getAnalysisCredit(
+
+	        Authentication authentication,
+
+	        @RequestParam(
+	                value = "sessionId",
+	                required = false
+	        ) Long sessionId
+	) {
+
+	    Long memberId = getMemberId(authentication);
+
+	    return levelTestAnalysisCreditQueryService
+	            .getAnalysisCredit(
+	                    memberId,
+	                    sessionId
+	            );
 	}
 }

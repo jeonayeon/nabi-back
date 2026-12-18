@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import javax.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface RecognitionJobRepository extends JpaRepository<RecognitionJob, Long> {
 
@@ -40,6 +42,25 @@ public interface RecognitionJobRepository extends JpaRepository<RecognitionJob, 
     )
     int startRecognition(
         @Param("jobId") Long jobId
+    );
+    
+    // 인식 작업 잠금 조회 (동일 작업 중복 결제 방지)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM RecognitionJob r WHERE r.jobId = :jobId")
+    Optional<RecognitionJob> findByIdForUpdate(
+            @Param("jobId") Long jobId
+    );
+    
+    // 회원별 진행 중 또는 추가 결제 대기 중인 인식 작업 조회
+    @Query(
+        "SELECT r FROM RecognitionJob r, ProblemSubmission p " +
+        "WHERE r.submissionId = p.submissionId " +
+        "AND p.member.memberId = :memberId " +
+        "AND r.status IN ('PENDING', 'PROCESSING', 'PAYMENT_PENDING') " +
+        "ORDER BY r.jobId DESC"
+    )
+    List<RecognitionJob> findOutstandingJobs(
+            @Param("memberId") Long memberId
     );
 
 }

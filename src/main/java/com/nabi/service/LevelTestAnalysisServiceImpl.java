@@ -80,9 +80,9 @@ public class LevelTestAnalysisServiceImpl implements LevelTestAnalysisService {
                     transactionService.completeAnalysis(
                             memberId,
                             sessionId,
-                            response
+                            response,
+                            preparation.getCreditRequestKey()
                     );
-
 
             log.info(
                     "레벨테스트 AI 분석 완료: "
@@ -111,10 +111,11 @@ public class LevelTestAnalysisServiceImpl implements LevelTestAnalysisService {
             // 5. 분석 실패 시 SUBMITTED 상태 복구
             try {
 
-                transactionService.restoreSubmittedStatus(
-                        memberId,
-                        sessionId
-                );
+            	transactionService.restoreSubmittedStatus(
+            	        memberId,
+            	        sessionId,
+            	        preparation.getCreditRequestKey()
+            	);
 
             } catch (Exception restoreError) {
 

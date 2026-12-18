@@ -20,7 +20,11 @@ import com.nabi.client.AiGradingClient;
 import com.nabi.dto.grading.AiRetryGradingRequestDto;
 import com.nabi.dto.grading.AiRetryGradingResponseDto;
 import com.nabi.dto.grading.AiRetryGradingResultDto;
+import com.nabi.service.credit.CreditUsageService;
+import lombok.extern.slf4j.Slf4j;
+import java.util.Objects;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class WrongNoteRetryServiceImpl
@@ -32,6 +36,9 @@ public class WrongNoteRetryServiceImpl
     private final ObjectMapper objectMapper;
     
     private final AiGradingClient aiGradingClient;
+    
+    // AI 재채점 크레딧 처리
+    private final CreditUsageService creditUsageService;
 
     private static final String TYPE_MULTIPLE_CHOICE =
             "MULTIPLE_CHOICE";
@@ -256,124 +263,147 @@ public class WrongNoteRetryServiceImpl
     }
     
 
-	 // ========================================
-	 // 7. 단답형 및 서술형 AI 재채점
-	 // ========================================
-	 private WrongNoteRetryResponseDto gradeWithAi(
-	         RetryContext context
-	 ) {
+
+	private WrongNoteRetryResponseDto gradeWithAi(
+	        RetryContext context
+	) {
 	
-	     // 7-1. 기존 문제 스냅샷 조회
-	     JsonNode snapshot = parseSnapshot(
-	             context.getQuestionSnapshot()
-	     );
+	    // 7-1. 기존 문제 스냅샷 조회
+	    JsonNode snapshot = parseSnapshot(
+	            context.getQuestionSnapshot()
+	    );
 	
-	     // 7-2. AI 재풀이 요청 DTO 생성
-	     AiRetryGradingRequestDto aiRequest =
-	             AiRetryGradingRequestDto.builder()
+	    // 7-2. AI 재풀이 요청 DTO 생성
+	    AiRetryGradingRequestDto aiRequest =
+	            AiRetryGradingRequestDto.builder()
+	                    .wrongNoteId(context.getWrongNoteId())
+	                    .questionId(context.getQuestionId())
+	                    .subjectCode(context.getSubjectCode())
+	                    .questionType(context.getQuestionType())
+	                    .questionText(getText(snapshot, "questionText"))
+	                    .passage(getText(snapshot, "passage"))
+	                    .commonPassage(getText(snapshot, "commonPassage"))
+	                    .correctAnswer(context.getCorrectAnswer())
+	                    .explanation(context.getExplanation())
+	                    .studentAnswer(context.getStudentAnswer())
+	                    .studentSolution(context.getStudentSolution())
+	                    .build();
 	
-	                     // 대상 식별 정보
-	                     .wrongNoteId(
-	                             context.getWrongNoteId()
-	                     )
-	                     .questionId(
-	                             context.getQuestionId()
-	                     )
+	    // 7-3. AI 재채점 크레딧 선차감
+	    String creditRequestKey =
+	            wrongNoteRetryTransactionService
+	                    .reserveAiRetry(context);
 	
-	                     // 과목 및 문제 유형
-	                     .subjectCode(
-	                             context.getSubjectCode()
-	                     )
-	                     .questionType(
-	                             context.getQuestionType()
-	                     )
+	    try {
 	
-	                     // 기존 문제 정보
-	                     .questionText(
-	                             getText(snapshot, "questionText")
-	                     )
-	                     .passage(
-	                             getText(snapshot, "passage")
-	                     )
-	                     .commonPassage(
-	                             getText(snapshot, "commonPassage")
-	                     )
+	        // 7-4. Python AI 재풀이 채점 요청
+	        AiRetryGradingResponseDto aiResponse =
+	                aiGradingClient.gradeRetry(aiRequest);
 	
-	                     // 기존 정답 및 해설
-	                     .correctAnswer(
-	                             context.getCorrectAnswer()
-	                     )
-	                     .explanation(
-	                             context.getExplanation()
-	                     )
+	        // 7-5. AI 응답 검증
+	        if (aiResponse == null
+	                || aiResponse.getResult() == null) {
 	
-	                     // 새로운 학생 재풀이 답안
-	                     .studentAnswer(
-	                             context.getStudentAnswer()
-	                     )
-	                     .studentSolution(
-	                             context.getStudentSolution()
-	                     )
+	            throw new ResponseStatusException(
+	                    HttpStatus.BAD_GATEWAY,
+	                    "AI 재채점 결과가 존재하지 않습니다."
+	            );
+	        }
 	
-	                     .build();
+	        // 7-6. AI 응답 대상 일치 여부 확인
+	        if (!Objects.equals(
+	                    aiResponse.getWrongNoteId(),
+	                    context.getWrongNoteId()
+	                )
+	                || !Objects.equals(
+	                    aiResponse.getQuestionId(),
+	                    context.getQuestionId()
+	                )) {
 	
-	     // 7-3. Python AI 재풀이 채점 요청
-	     AiRetryGradingResponseDto aiResponse =
-	             aiGradingClient.gradeRetry(
-	                     aiRequest
-	             );
+	            throw new ResponseStatusException(
+	                    HttpStatus.BAD_GATEWAY,
+	                    "AI 재채점 대상 정보가 일치하지 않습니다."
+	            );
+	        }
 	
-	     // 7-4. AI 채점 결과 조회
-	     AiRetryGradingResultDto result =
-	             aiResponse.getResult();
+	        AiRetryGradingResultDto result =
+	                aiResponse.getResult();
 	
-	     // 7-5. 채점 불가 처리
-	     if ("UNGRADABLE".equals(result.getStatus())) {
+	        // 7-7. 채점 불가 처리
+	        if ("UNGRADABLE".equals(result.getStatus())) {
 	
-	         throw new ResponseStatusException(
-	                 HttpStatus.UNPROCESSABLE_ENTITY,
-	                 "현재 문제를 정확하게 채점할 수 없습니다. "
-	                 + "재풀이 횟수는 차감되지 않았습니다."
-	         );
-	     }
+	            throw new ResponseStatusException(
+	                    HttpStatus.UNPROCESSABLE_ENTITY,
+	                    "현재 문제를 정확하게 채점할 수 없습니다. "
+	                    + "재풀이 횟수는 차감되지 않았습니다."
+	            );
+	        }
 	
-	     // 7-6. AI 채점 실패 처리
-	     if ("FAILED".equals(result.getStatus())) {
+	        // 7-8. AI 채점 실패 처리
+	        if ("FAILED".equals(result.getStatus())) {
 	
-	         throw new ResponseStatusException(
-	                 HttpStatus.BAD_GATEWAY,
-	                 "AI 재풀이 채점에 실패했습니다. "
-	                 + "재풀이 횟수는 차감되지 않았습니다."
-	         );
-	     }
+	            throw new ResponseStatusException(
+	                    HttpStatus.BAD_GATEWAY,
+	                    "AI 재풀이 채점에 실패했습니다. "
+	                    + "재풀이 횟수는 차감되지 않았습니다."
+	            );
+	        }
 	
-	     // 7-7. 정상 채점 결과 최종 검증
-	     if (!Boolean.TRUE.equals(aiResponse.getSuccess())
-	             || !"SUCCESS".equals(result.getStatus())
-	             || result.getIsCorrect() == null) {
+	        // 7-9. 정상 채점 결과 검증
+	        if (!Boolean.TRUE.equals(aiResponse.getSuccess())
+	                || !"SUCCESS".equals(result.getStatus())
+	                || result.getIsCorrect() == null) {
 	
-	         throw new ResponseStatusException(
-	                 HttpStatus.BAD_GATEWAY,
-	                 "AI 재풀이 채점 결과가 올바르지 않습니다."
-	         );
-	     }
+	            throw new ResponseStatusException(
+	                    HttpStatus.BAD_GATEWAY,
+	                    "AI 재풀이 채점 결과가 올바르지 않습니다."
+	            );
+	        }
 	
-	     // 7-8. 정오답 여부 확인
-	     boolean isCorrect =
-	             Boolean.TRUE.equals(
-	                     result.getIsCorrect()
-	             );
+	        // 7-10. 정오답 여부 및 피드백 확인
+	        boolean isCorrect =
+	                Boolean.TRUE.equals(result.getIsCorrect());
 	
-	     // 7-9. AI 채점 피드백 조회
-	     String feedback = result.getFeedback();
+	        String feedback = result.getFeedback();
 	
-	     // 7-10. 재풀이 결과 DB 반영
-	     return wrongNoteRetryTransactionService.completeRetry(
-	             context,
-	             isCorrect,
-	             feedback
-	     );
-	 }
+	        // 7-11. 재풀이 결과 저장 및 크레딧 확정
+	        return wrongNoteRetryTransactionService.completeRetry(
+	                context,
+	                isCorrect,
+	                feedback,
+	                creditRequestKey
+	        );
+	
+	    } catch (RuntimeException e) {
+	
+	        // 7-12. AI 재채점 실패 시 크레딧 복구
+	        try {
+	
+	            creditUsageService.refund(
+	                    context.getMemberId(),
+	                    creditRequestKey
+	            );
+	
+	        } catch (RuntimeException refundError) {
+	
+	            // 기존 오류 유지 및 복구 실패 로그 기록
+	            e.addSuppressed(refundError);
+	
+	            log.error(
+	                    "AI 재채점 크레딧 복구 실패: "
+	                    + "memberId={}, wrongNoteId={}, requestKey={}",
+	                    context.getMemberId(),
+	                    context.getWrongNoteId(),
+	                    creditRequestKey,
+	                    refundError
+	            );
+	        }
+	
+	        throw e;
+	    }
+	}
+
+
 
 	// ========================================
 	// 8. JSON 문자열 필드 추출

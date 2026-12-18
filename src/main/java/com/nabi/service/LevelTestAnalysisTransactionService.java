@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,10 +29,14 @@ import com.nabi.entity.LevelTestSession;
 import com.nabi.entity.LevelTestSessionQuestion;
 import com.nabi.entity.LevelTestAnswer;
 import com.nabi.entity.Question;
+import com.nabi.entity.Member;
 
 import com.nabi.repository.LevelTestSessionRepository;
 import com.nabi.repository.LevelTestSessionQuestionRepository;
 import com.nabi.repository.LevelTestAnswerRepository;
+import com.nabi.repository.MemberRepository;
+
+import com.nabi.service.credit.CreditUsageService;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -51,6 +56,10 @@ public class LevelTestAnalysisTransactionService {
             answerRepository;
 
     private final ObjectMapper objectMapper;
+    
+    // 회원 잠금 및 크레딧 처리
+    private final MemberRepository memberRepository;
+    private final CreditUsageService creditUsageService;
 
 
     // 학년 코드
@@ -88,70 +97,132 @@ public class LevelTestAnalysisTransactionService {
 
         private final LevelTestAnalysisResponseDto
                 existingResponse;
+        
+        // 크레딧 요청 식별키
+        // 최초 무료 분석이면 null
+        private final String creditRequestKey;
     }
 
 
     // ========================================
     // 1. AI 분석 준비
     // ========================================
+	@Transactional
+	public AnalysisPreparation prepareAnalysis(
+	        Long memberId,
+	        Long sessionId
+	) {
+	
+	    // 1-1. 회원 쓰기 잠금
+	    Member member = memberRepository
+	            .findByIdForUpdate(memberId)
+	            .orElseThrow(() -> new ResponseStatusException(
+	                    HttpStatus.NOT_FOUND,
+	                    "회원 정보를 찾을 수 없습니다."
+	            ));
+	
+	    // 1-2. 레벨테스트 세션 쓰기 잠금
+	    LevelTestSession session =
+	            getLockedSession(memberId, sessionId);
+	
+	    // 1-3. 이미 분석이 완료된 경우
+	    // 기존 결과 무료 반환
+	    if ("COMPLETED".equals(session.getStatus())) {
+	
+	        return new AnalysisPreparation(
+	                null,
+	                buildSavedResponse(session),
+	                null
+	        );
+	    }
+	
+	    // 1-4. 회원 상태 확인
+	    if (!"ACTIVE".equals(member.getStatus())) {
+	
+	        throw new ResponseStatusException(
+	                HttpStatus.FORBIDDEN,
+	                "이용할 수 없는 회원 상태입니다."
+	        );
+	    }
+	
+	    // 1-5. 동일 세션 중복 AI 호출 방지
+	    if ("ANALYZING".equals(session.getStatus())) {
+	
+	        throw new ResponseStatusException(
+	                HttpStatus.CONFLICT,
+	                "이미 AI 학습 분석이 진행 중입니다."
+	        );
+	    }
+	
+	    // 1-6. 채점 완료 상태 확인
+	    if (!"SUBMITTED".equals(session.getStatus())) {
+	
+	        throw new ResponseStatusException(
+	                HttpStatus.CONFLICT,
+	                "레벨테스트 제출 후 분석할 수 있습니다."
+	        );
+	    }
+	
+	    // 1-7. 회원별 동시 분석 요청 방지
+	    boolean analyzing =
+	            sessionRepository.existsByMember_MemberIdAndStatus(
+	                    memberId,
+	                    "ANALYZING"
+	            );
+	
+	    if (analyzing) {
+	
+	        throw new ResponseStatusException(
+	                HttpStatus.CONFLICT,
+	                "다른 레벨테스트의 AI 분석이 진행 중입니다."
+	        );
+	    }
+	
+	    // 1-8. 기존 AI 분석 완료 이력 확인
+	    boolean hasCompletedAnalysis =
+	            sessionRepository
+	                    .existsByMember_MemberIdAndStatusAndCompletedAtIsNotNull(
+	                            memberId,
+	                            "COMPLETED"
+	                    );
+	
+	    // 1-9. DB 채점 데이터로 분석 요청 구성
+	    LevelTestAnalysisRequestDto request =
+	            buildAnalysisRequest(session, memberId);
+	
+	    // 1-10. 최초 무료 분석 여부에 따른 크레딧 처리
+	    String creditRequestKey = null;
+	
+	    if (hasCompletedAnalysis) {
+	
+	        creditRequestKey =
+	                "LEVEL_TEST:"
+	                + sessionId
+	                + ":"
+	                + UUID.randomUUID().toString();
+	
+	        // 두 번째 분석부터 15C 선차감
+	        creditUsageService.reserveInTransaction(
+	                memberId,
+	                "AI_LEVEL_TEST_ANALYSIS",
+	                1,
+	                creditRequestKey
+	        );
+	    }
+	
+	    // 1-11. AI 분석 중 상태로 변경
+	    session.setStatus("ANALYZING");
+	
+	    sessionRepository.saveAndFlush(session);
+	
+	    // 1-12. 분석 준비 결과 반환
+	    return new AnalysisPreparation(
+	            request,
+	            null,
+	            creditRequestKey
+	    );
+	}
 
-    @Transactional
-    public AnalysisPreparation prepareAnalysis(
-            Long memberId,
-            Long sessionId
-    ) {
-
-        LevelTestSession session =
-                getLockedSession(memberId, sessionId);
-
-
-        // 1-1. 이미 분석이 완료된 경우
-        if ("COMPLETED".equals(session.getStatus())) {
-
-            return new AnalysisPreparation(
-                    null,
-                    buildSavedResponse(session)
-            );
-        }
-
-
-        // 1-2. 중복 AI 호출 방지
-        if ("ANALYZING".equals(session.getStatus())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "이미 AI 학습 분석이 진행 중입니다."
-            );
-        }
-
-
-        // 1-3. 채점 완료 상태 확인
-        if (!"SUBMITTED".equals(session.getStatus())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "레벨테스트 제출 후 분석할 수 있습니다."
-            );
-        }
-
-
-        // 1-4. DB 채점 데이터로 분석 요청 구성
-        LevelTestAnalysisRequestDto request =
-                buildAnalysisRequest(session, memberId);
-
-
-        // 1-5. AI 분석 중 상태로 변경
-        session.setStatus("ANALYZING");
-
-        sessionRepository.saveAndFlush(session);
-
-
-        // 메서드 종료 후 트랜잭션 종료
-        return new AnalysisPreparation(
-                request,
-                null
-        );
-    }
 
 
     // ========================================
@@ -395,61 +466,74 @@ public class LevelTestAnalysisTransactionService {
     // ========================================
     // 4. AI 분석 결과 저장
     // ========================================
+	@Transactional
+	public LevelTestAnalysisResponseDto completeAnalysis(
+	        Long memberId,
+	        Long sessionId,
+	        LevelTestAnalysisResponseDto response,
+	        String creditRequestKey
+	) {
+	
+	    // 회원 쓰기 잠금
+	    memberRepository.findByIdForUpdate(memberId)
+	            .orElseThrow(() -> new ResponseStatusException(
+	                    HttpStatus.NOT_FOUND,
+	                    "회원 정보를 찾을 수 없습니다."
+	            ));
+	
+	    // 레벨테스트 세션 쓰기 잠금
+	    LevelTestSession session =
+	            getLockedSession(memberId, sessionId);
+	
+	    // 이미 완료된 경우 기존 결과 반환
+	    if ("COMPLETED".equals(session.getStatus())) {
+	
+	        return buildSavedResponse(session);
+	    }
+	
+	    // 분석 상태 검증
+	    if (!"ANALYZING".equals(session.getStatus())) {
+	
+	        throw new ResponseStatusException(
+	                HttpStatus.CONFLICT,
+	                "AI 분석을 저장할 수 없는 상태입니다."
+	        );
+	    }
+	
+	    // AI 분석 응답 검증
+	    validateAnalysisResponse(
+	            session,
+	            response
+	    );
+	
+	    // 분석 결과 JSON 저장
+	    session.setAnalysis(
+	            writeJson(response.getAnalysis())
+	    );
+	
+	    LocalDateTime now =
+	            LocalDateTime.now();
+	
+	    session.setAnalyzedAt(now);
+	
+	    session.setCompletedAt(now);
+	
+	    session.setStatus("COMPLETED");
+	
+	    sessionRepository.saveAndFlush(session);
+	
+	    // 유료 AI 분석 크레딧 차감 확정
+	    if (creditRequestKey != null) {
+	
+	        creditUsageService.completeInTransaction(
+	                memberId,
+	                creditRequestKey
+	        );
+	    }
+	
+	    return buildSavedResponse(session);
+	}
 
-    @Transactional
-    public LevelTestAnalysisResponseDto completeAnalysis(
-            Long memberId,
-            Long sessionId,
-            LevelTestAnalysisResponseDto response
-    ) {
-
-        LevelTestSession session =
-                getLockedSession(memberId, sessionId);
-
-
-        // 이미 완료된 경우 기존 결과 반환
-        if ("COMPLETED".equals(session.getStatus())) {
-
-            return buildSavedResponse(session);
-        }
-
-
-        // 분석 상태 검증
-        if (!"ANALYZING".equals(session.getStatus())) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "AI 분석을 저장할 수 없는 상태입니다."
-            );
-        }
-
-
-        // AI 분석 응답 검증
-        validateAnalysisResponse(
-                session,
-                response
-        );
-
-
-        // 분석 결과 JSON 저장
-        session.setAnalysis(
-                writeJson(response.getAnalysis())
-        );
-
-        LocalDateTime now =
-                LocalDateTime.now();
-
-        session.setAnalyzedAt(now);
-
-        session.setCompletedAt(now);
-
-        session.setStatus("COMPLETED");
-
-        sessionRepository.saveAndFlush(session);
-
-
-        return buildSavedResponse(session);
-    }
 
 
     // ========================================
@@ -553,25 +637,44 @@ public class LevelTestAnalysisTransactionService {
     // ========================================
     // 6. AI 분석 실패 시 상태 복구
     // ========================================
+	@Transactional
+	public void restoreSubmittedStatus(
+	        Long memberId,
+	        Long sessionId,
+	        String creditRequestKey
+	) {
+	
+	    // 회원 쓰기 잠금
+	    memberRepository.findByIdForUpdate(memberId)
+	            .orElseThrow(() -> new ResponseStatusException(
+	                    HttpStatus.NOT_FOUND,
+	                    "회원 정보를 찾을 수 없습니다."
+	            ));
+	
+	    // 레벨테스트 세션 쓰기 잠금
+	    LevelTestSession session =
+	            getLockedSession(memberId, sessionId);
+	
+	    if ("ANALYZING".equals(session.getStatus())) {
+	
+	        // 유료 AI 분석 크레딧 복구
+	        if (creditRequestKey != null) {
+	
+	            creditUsageService.refundInTransaction(
+	                    memberId,
+	                    creditRequestKey
+	            );
+	        }
+	
+	        // 기존 제출 상태로 복구
+	        session.setStatus("SUBMITTED");
+	
+	        sessionRepository.saveAndFlush(session);
+	    }
+	
+	    // 기존 점수 및 채점 결과는 변경하지 않음
+	}
 
-    @Transactional
-    public void restoreSubmittedStatus(
-            Long memberId,
-            Long sessionId
-    ) {
-
-        LevelTestSession session =
-                getLockedSession(memberId, sessionId);
-
-        if ("ANALYZING".equals(session.getStatus())) {
-
-            session.setStatus("SUBMITTED");
-
-            sessionRepository.saveAndFlush(session);
-        }
-
-        // 기존 점수 및 채점 결과는 변경하지 않음
-    }
 
 
     // ========================================

@@ -35,6 +35,7 @@ import com.nabi.repository.GradingAttemptRepository;
 import com.nabi.repository.GradingResultRepository;
 import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.SubmittedQuestionRepository;
+import com.nabi.service.credit.GradingCreditService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +50,8 @@ public class GradingTransactionService {
 	private final GradingResultRepository gradingResultRepository;
 	private final ObjectMapper objectMapper;
 	private final WrongNoteSaveService wrongNoteSaveService;
+	// AI 채점 크레딧 처리
+	private final GradingCreditService gradingCreditService;
 
     // ========================================
     // 1. AI 채점 시작
@@ -179,6 +182,14 @@ public class GradingTransactionService {
             .subjectCode(subjectCode)
             .questions(gradingQuestions)
             .build();
+        
+	    // ========================================
+	    // AI 채점 크레딧 선차감
+	    // ========================================
+	    gradingCreditService.reserveCredits(
+            memberId,
+            aiRequest);
+	    
         log.info(
             "AI 채점 시작: submissionId={}, "
             + "attemptId={}, questionCount={}",
@@ -573,6 +584,13 @@ public class GradingTransactionService {
 	             gradingResultRepository.saveAll(gradingResults);
 
 	     gradingResultRepository.flush();
+	  
+		 // ========================================
+		 // 문항별 크레딧 차감 확정 및 복구
+		 // ========================================
+		 gradingCreditService.completeCredits(
+		         context,
+		         response);
 
 	     // ========================================
 	     // 17-1. 오답노트 자동 저장
@@ -768,6 +786,11 @@ public class GradingTransactionService {
 
         // 23-7. 재채점 요청 가능 상태로 복구
         submission.setStatus("CONFIRMED");
+        
+	    // ========================================
+	    // AI 채점 실패 크레딧 전체 복구
+	    // ========================================
+	    gradingCreditService.refundCredits(context);
 
         // 23-8. 채점 실패 로그
         log.warn(

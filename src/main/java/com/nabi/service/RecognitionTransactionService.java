@@ -9,12 +9,15 @@ import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.nabi.dto.recognition.AiRecognizedQuestionDto;
 import com.nabi.dto.recognition.RecognitionFileResultDto;
+import com.nabi.dto.RecognitionJobDto;
 
 import com.nabi.entity.ProblemSubmission;
 import com.nabi.entity.RecognitionJob;
@@ -25,6 +28,8 @@ import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.RecognitionJobRepository;
 import com.nabi.repository.SubmissionFileRepository;
 import com.nabi.repository.SubmittedQuestionRepository;
+
+import com.nabi.service.credit.RecognitionCreditService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -41,6 +46,9 @@ public class RecognitionTransactionService {
     private final SubmittedQuestionRepository submittedQuestionRepository;
 
     private final ObjectMapper objectMapper;
+    
+    // 인식 크레딧 관리 서비스
+    private final RecognitionCreditService recognitionCreditService;
 
 
     // ========================================
@@ -419,52 +427,213 @@ public class RecognitionTransactionService {
         }
 
 
-        // ========================================
-        // 4. 인식 작업 성공 처리
-        // ========================================
+		// ========================================
+		// 4. 인식 기본 크레딧 사용 확정
+		// ========================================
 
-        job.setStatus("SUCCESS");
+		recognitionCreditService.completeBase(
+		        submission.getMember().getMemberId(),
+		        jobId
+		);
 
-        job.setErrorMessage(null);
+		// ========================================
+		// 5. 인식 결과 저장 완료 및 추가 결제 대기
+		// ========================================
 
-        job.setFinishedAt(LocalDateTime.now());
+		job.setStatus("PAYMENT_PENDING");
 
-        recognitionJobRepository.save(job);
+		job.setErrorMessage(null);
+
+		job.setFinishedAt(LocalDateTime.now());
+
+		recognitionJobRepository.save(job);
     }
+    
+	 // ========================================
+	 // 인식 문항별 크레딧 추가 결제
+	 // ========================================
+	
+	 @Transactional
+	 public void settleRecognition(
+	         Long memberId,
+	         Long jobId) {
+	
+	     // 1. 인식 작업 잠금 조회
+	     RecognitionJob job =
+	             recognitionJobRepository
+	                 .findByIdForUpdate(jobId)
+	                 .orElseThrow(() ->
+	                     new ResponseStatusException(
+	                         HttpStatus.NOT_FOUND,
+	                         "인식 작업이 존재하지 않습니다."
+	                     )
+	                 );
+	
+	
+	     // 2. 제출 정보 조회
+	     ProblemSubmission submission =
+	             problemSubmissionRepository
+	                 .findById(job.getSubmissionId())
+	                 .orElseThrow(() ->
+	                     new ResponseStatusException(
+	                         HttpStatus.NOT_FOUND,
+	                         "문제 제출 정보가 존재하지 않습니다."
+	                     )
+	                 );
+	
+	
+	     // 3. 회원 소유권 검증
+	     if (memberId == null
+	             || submission.getMember() == null
+	             || !memberId.equals(
+	                 submission.getMember().getMemberId()
+	             )) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.FORBIDDEN,
+	                 "본인의 인식 작업만 결제할 수 있습니다."
+	         );
+	     }
+	
+	
+	     // 4. 이미 결제 완료된 요청 중복 처리 방지
+	     if ("SUCCESS".equals(job.getStatus())) {
+	
+	         return;
+	     }
+	
+	
+	     // 5. 추가 결제 가능 상태 확인
+	     if (!"PAYMENT_PENDING".equals(job.getStatus())) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.CONFLICT,
+	                 "추가 결제가 가능한 상태가 아닙니다."
+	         );
+	     }
+	
+	
+	     // 6. 실제 인식 문항 목록 조회
+	     List<SubmittedQuestion> questions =
+	             submittedQuestionRepository
+	                 .findBySubmission_SubmissionIdOrderBySortNoAsc(
+	                     submission.getSubmissionId()
+	                 );
+	
+	
+	     // 7. GROUP 제외 실제 문항 수 계산
+	     int questionCount = Math.toIntExact(
+	             questions.stream()
+	                 .filter(question ->
+	                     !"GROUP".equals(question.getQuestionType())
+	                 )
+	                 .count()
+	     );
+	
+	
+	     // 8. 문항 수 검증
+	     if (questionCount <= 0) {
+	
+	         throw new ResponseStatusException(
+	                 HttpStatus.CONFLICT,
+	                 "결제할 인식 문항이 없습니다."
+	         );
+	     }
+	
+	
+	     // 9. 실제 문항 수에 따른 크레딧 추가 차감
+	     recognitionCreditService.chargeQuestions(
+	             memberId,
+	             jobId,
+	             questionCount
+	     );
+	
+	
+	     // 10. 인식 및 결제 최종 완료 처리
+	     job.setStatus("SUCCESS");
+	
+	     job.setErrorMessage(null);
+	
+	     job.setFinishedAt(LocalDateTime.now());
+	
+	     recognitionJobRepository.save(job);
+	 }
+	 
+	// ========================================
+	// 회원의 미완료 인식 작업 조회
+	// ========================================
+
+	@Transactional(readOnly = true)
+	public RecognitionJobDto getOutstandingJob(
+	        Long memberId) {
+
+	    List<RecognitionJob> jobs =
+	            recognitionJobRepository
+	                .findOutstandingJobs(memberId);
+
+	    if (jobs.isEmpty()) {
+
+	        return null;
+	    }
+
+	    return jobs.get(0).toDto();
+	}
 
 
-    // ========================================
-    // 5. 인식 작업 실패 처리
-    // ========================================
+	// ========================================
+	// 인식 작업 실패 및 기본 크레딧 환불
+	// ========================================
 
-    @Transactional
-    public void failRecognition(
+	@Transactional
+	public void failRecognition(
+	        Long jobId,
+	        String errorMessage) {
 
-        Long jobId,
-        String errorMessage
+	    // 1. 인식 작업 잠금 조회
+	    RecognitionJob job =
+	            recognitionJobRepository
+	                .findByIdForUpdate(jobId)
+	                .orElseThrow(() ->
+	                    new IllegalArgumentException(
+	                        "인식 작업이 존재하지 않습니다."
+	                    )
+	                );
 
-    ) {
 
-        RecognitionJob job =
-                recognitionJobRepository.findById(jobId)
-                    .orElseThrow(() ->
-                        new IllegalArgumentException(
-                            "인식 작업이 존재하지 않습니다."
-                        )
-                    );
+	    // 2. 인식 진행 중인 작업만 실패 처리
+	    if (!"PROCESSING".equals(job.getStatus())) {
 
-        if (!"PROCESSING".equals(job.getStatus())) {
-            return;
-        }
+	        return;
+	    }
 
-        job.setStatus("FAILED");
 
-        job.setErrorMessage(errorMessage);
+	    // 3. 제출 정보 조회
+	    ProblemSubmission submission =
+	            problemSubmissionRepository
+	                .findById(job.getSubmissionId())
+	                .orElseThrow(() ->
+	                    new IllegalArgumentException(
+	                        "문제 제출 정보가 존재하지 않습니다."
+	                    )
+	                );
 
-        job.setFinishedAt(LocalDateTime.now());
 
-        recognitionJobRepository.save(job);
-    }
+	    // 4. 인식 기본 크레딧 환불
+	    recognitionCreditService.refundBase(
+	            submission.getMember().getMemberId(),
+	            jobId
+	    );
+
+
+	    // 5. 인식 작업 실패 처리
+	    job.setStatus("FAILED");
+
+	    job.setErrorMessage(errorMessage);
+
+	    job.setFinishedAt(LocalDateTime.now());
+
+	    recognitionJobRepository.save(job);
+	}
 
 
     // ========================================
