@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -492,11 +493,15 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 	// [통계 상세] 추가: 학생부 키워드 - 회원마다 AI로 한 번 뽑아 record_keyword에 저장
 	//   학생부 항목 수가 저장할 때와 같으면 저장된 키워드를 그대로 씀 (AI 안 부름)
 	//   합격 인증이 새로 승인되면 그 학과를 처음 열 때 새 합격자 것만 추가로 뽑음
-	private static final int KEYWORD_BATCH = 8;      // AI 한 번에 보낼 회원 수
+	private static final int KEYWORD_BATCH = 5;      // AI 한 번에 보낼 회원 수 (설명까지 받아 답이 길어서 5명씩)
 	private static final int KEYWORD_ITEM_MAX = 80;  // 회원 한 명당 보낼 학생부 항목 최대 수
 	private static final int KEYWORD_MIN_RATE = 20;  // 합격자 20% 이상에게 있는 키워드만
 	private static final int KEYWORD_MAX = 8;
 
+	// [통계 상세] 수정: 트랜잭션 밖에서 실행 - 안에서 키워드 저장 · 조회가 실패하면 잡아도 전체가 rollback-only가 돼서
+	//   "Transaction silently rolled back" 오류가 남 · AI 호출이 길어 DB 연결을 오래 잡지 않게 하려는 것도 있음
+	//   (저장 · 조회는 리포지토리가 각자 트랜잭션으로 처리)
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	@Override
 	public Map<String, Object> statsKeywords(Long memberId, String univName, String majorName, String admType) throws Exception {
 		Set<Long> passIds = passIdsOf(baseList("SUSI", false), univName, majorName, admType);
@@ -505,26 +510,38 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		}
 		Set<Long> all = new HashSet<>(passIds);
 		all.add(memberId);
-		Map<Long, List<String>> kw = keywordsOf(memberId, all);
+		Map<Long, List<Map<String, String>>> kw = keywordsOf(memberId, all);
 
-		// 합격자 중 키워드가 있는 사람 기준으로 비율 (학생부를 안 올린 합격자는 뺌)
-		Map<String, String> label = new HashMap<>();   // 띄어쓰기 뺀 키 → 화면에 보일 글자
+		// 키워드별로 모음 - 합격자 수 · 나온 곳(영역) 수 · 내용 설명
+		//   합격자 중 키워드가 있는 사람 기준으로 비율 (학생부를 안 올린 합격자는 뺌)
+		Map<String, String> label = new HashMap<>();                 // 띄어쓰기 뺀 키 → 화면에 보일 글자
 		Map<String, Integer> cnt = new HashMap<>();
+		Map<String, Map<String, Integer>> areaCnt = new HashMap<>(); // 키 → 영역 → 몇 번
+		Map<String, Map<String, Integer>> whatCnt = new HashMap<>(); // 키 → 내용 설명 → 몇 번
 		int withKw = 0;
 		for(Long id : passIds) {
-			List<String> list = kw.getOrDefault(id, new ArrayList<>());
+			List<Map<String, String>> list = kw.getOrDefault(id, new ArrayList<>());
 			if(list.isEmpty()) continue;
 			withKw++;
 			Set<String> seen = new HashSet<>();
-			for(String k : list) {
-				String key = k.replace(" ", "");
+			for(Map<String, String> k : list) {
+				String key = keyOf(k.get("k"));
 				if(key.isEmpty() || !seen.add(key)) continue;
-				label.putIfAbsent(key, k.trim());
+				label.putIfAbsent(key, k.get("k").trim());
 				cnt.merge(key, 1, Integer::sum);
+				if(k.get("area") != null && !k.get("area").isEmpty())
+					areaCnt.computeIfAbsent(key, x -> new HashMap<>()).merge(k.get("area"), 1, Integer::sum);
+				if(k.get("what") != null && !k.get("what").isEmpty())
+					whatCnt.computeIfAbsent(key, x -> new HashMap<>()).merge(k.get("what"), 1, Integer::sum);
 			}
 		}
-		Set<String> mine = new HashSet<>();
-		for(String k : kw.getOrDefault(memberId, new ArrayList<>())) mine.add(k.replace(" ", ""));
+		// 내 키워드 - 키 → 내 내용 설명
+		Map<String, String> mine = new HashMap<>();
+		List<String> myLabels = new ArrayList<>();
+		for(Map<String, String> k : kw.getOrDefault(memberId, new ArrayList<>())) {
+			mine.putIfAbsent(keyOf(k.get("k")), k.get("what") == null ? "" : k.get("what"));
+			myLabels.add(k.get("k"));
+		}
 
 		List<Map<String, Object>> rows = new ArrayList<>();
 		for(Map.Entry<String, Integer> e : cnt.entrySet()) {
@@ -533,7 +550,10 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 			Map<String, Object> row = new HashMap<>();
 			row.put("keyword", label.get(e.getKey()));
 			row.put("rate", rate);
-			row.put("mine", mine.contains(e.getKey()));
+			row.put("mine", mine.containsKey(e.getKey()));
+			row.put("myWhat", mine.get(e.getKey()));
+			row.put("areas", topKeys(areaCnt.get(e.getKey()), 2));     // 주로 나온 곳 2개까지
+			row.put("examples", topKeys(whatCnt.get(e.getKey()), 2));  // 많이 나온 내용 2개까지
 			rows.add(row);
 		}
 		rows.sort((x, y) -> Integer.compare((int) y.get("rate"), (int) x.get("rate")));
@@ -542,12 +562,29 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		map.put("total", passIds.size());
 		map.put("keywordTotal", withKw);
 		map.put("keywords", rows.size() > KEYWORD_MAX ? new ArrayList<>(rows.subList(0, KEYWORD_MAX)) : rows);
-		map.put("myKeywords", kw.getOrDefault(memberId, new ArrayList<>()));
+		map.put("myKeywords", myLabels);
 		return map;
 	}
 
+	// 키워드 비교용 키 - 띄어쓰기 뺌
+	private String keyOf(String k) {
+		return k == null ? "" : k.replace(" ", "");
+	}
+
+	// 많이 나온 순으로 n개
+	private List<String> topKeys(Map<String, Integer> m, int n) {
+		List<String> out = new ArrayList<>();
+		if(m == null) return out;
+		m.entrySet().stream()
+				.sorted((x, y) -> Integer.compare(y.getValue(), x.getValue()))
+				.limit(n)
+				.forEach(e -> out.add(e.getKey()));
+		return out;
+	}
+
 	// 회원들 키워드 - 저장된 게 없거나 학생부 항목 수가 바뀐 회원만 AI로 뽑아 저장
-	private Map<Long, List<String>> keywordsOf(Long callerId, Set<Long> memberIds) throws Exception {
+	//   저장 형식: [{"k":키워드, "area":나온 곳, "what":내용 한 줄}] (예전 형식 ["키워드"]이면 다시 뽑음)
+	private Map<Long, List<Map<String, String>>> keywordsOf(Long callerId, Set<Long> memberIds) throws Exception {
 		Map<Long, List<RecordItem>> items = new HashMap<>();
 		for(RecordItem i : recordItemRepository.findByMember_MemberIdIn(memberIds)) {
 			items.computeIfAbsent(i.getMember().getMemberId(), k -> new ArrayList<>()).add(i);
@@ -556,17 +593,22 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		for(RecordKeyword k : recordKeywordRepository.findAllById(memberIds)) saved.put(k.getMemberId(), k);
 
 		ObjectMapper om = new ObjectMapper();
-		Map<Long, List<String>> out = new HashMap<>();
+		Map<Long, List<Map<String, String>>> out = new HashMap<>();
 		List<Long> need = new ArrayList<>();
 		for(Long id : memberIds) {
 			List<RecordItem> list = items.getOrDefault(id, new ArrayList<>());
 			if(list.isEmpty()) { out.put(id, new ArrayList<>()); continue; } // 학생부 없음
 			RecordKeyword k = saved.get(id);
+			List<Map<String, String>> savedKw = null;
 			if(k != null && k.getRecordCount() != null && k.getRecordCount() == list.size()) {
-				out.put(id, om.readValue(k.getKeywords(), new TypeReference<List<String>>() {}));
-			} else {
-				need.add(id);
+				try {
+					savedKw = om.readValue(k.getKeywords(), new TypeReference<List<Map<String, String>>>() {});
+				} catch(Exception e) {
+					savedKw = null; // 예전 형식(글자 목록) → 다시 뽑음
+				}
 			}
+			if(savedKw != null) out.put(id, savedKw);
+			else need.add(id);
 		}
 
 		// 새로 뽑을 회원 - 몇 명씩 묶어서 AI 한 번에
@@ -601,8 +643,17 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 			for(Long id : batch) {
 				Object v = res.get(String.valueOf(id));
 				if(!(v instanceof List)) continue;
-				List<String> list = new ArrayList<>();
-				for(Object o : (List<?>) v) if(o != null && !o.toString().trim().isEmpty()) list.add(o.toString().trim());
+				List<Map<String, String>> list = new ArrayList<>();
+				for(Object o : (List<?>) v) {
+					if(!(o instanceof Map)) continue;
+					Map<?, ?> m = (Map<?, ?>) o;
+					if(m.get("k") == null || m.get("k").toString().trim().isEmpty()) continue;
+					Map<String, String> one = new HashMap<>();
+					one.put("k", m.get("k").toString().trim());
+					one.put("area", m.get("area") == null ? "" : m.get("area").toString().trim());
+					one.put("what", m.get("what") == null ? "" : m.get("what").toString().trim());
+					list.add(one);
+				}
 				String json = om.writeValueAsString(list);
 				if(json.length() > 1000) continue; // 칸 크기 넘으면 저장 안 함
 				recordKeywordRepository.save(RecordKeyword.builder()
@@ -615,6 +666,7 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 
 	// [통계 상세] 수정: 개인 총평 - 학생부 키워드 + 내 성적 · 내 학생부 활동 이름으로 두 문장
 	//   (숫자는 화면 그래프에 있으니 다시 읽지 않고 결론 · 할 일만)
+	@Transactional(propagation = Propagation.NOT_SUPPORTED) // [통계 상세] 수정: 위 statsKeywords와 같은 이유
 	@Override
 	public Map<String, Object> statsComment(Long memberId, String period, String univName,
 			String majorName, String admType) throws Exception {
