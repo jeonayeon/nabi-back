@@ -1,11 +1,14 @@
 package com.nabi.controller.auth;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -221,6 +224,39 @@ public class MemberController {
 			Member member = principalDetails.getMember();
 
 			return ResponseEntity.ok(memberService.fcmNoticeCount(member.getMemberId()));
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	// 6) 알림 모두 읽음 처리 - 종 드롭다운/알림 내역의 "모두 읽음" 버튼이 호출
+	@PostMapping("/member/fcmNoticeAllConfirm")
+	public ResponseEntity<Boolean> fcmNoticeAllConfirm(@AuthenticationPrincipal PrincipalDetails principalDetails) {
+
+		try {
+			Member member = principalDetails.getMember();
+			memberService.fcmNoticeAllConfirm(member.getMemberId());
+
+			return ResponseEntity.ok(true);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
+	// 7) 알림 설정 저장 - 마이페이지 알림 설정에서 토글할 때마다 호출
+	//    body로 {study:true, payment:false, ...} JSON 받아서 member.notification_settings 컬럼에 저장
+	@PutMapping("/member/notificationSettings")
+	public ResponseEntity<Boolean> updateNotificationSettings(
+			@AuthenticationPrincipal PrincipalDetails principalDetails,
+			@RequestBody Map<String, Boolean> settings) {
+
+		try {
+			Member member = principalDetails.getMember();
+			memberService.updateNotificationSettings(member.getMemberId(), settings);
+
+			return ResponseEntity.ok(true);
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
