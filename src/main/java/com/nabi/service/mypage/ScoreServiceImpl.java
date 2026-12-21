@@ -170,6 +170,60 @@ public class ScoreServiceImpl implements ScoreService {
 		return schoolScoreSubjectRepository.naesinTotalAvg(memberId);
 	}
 
+	// 국영수 과목별 평균 - 성적 없는 과목은 null
+	// {"naesin": {"국어": 1.5, "영어": 1.2, "수학": 2.0}, "mock": {"국어": 2.0, "영어": null, "수학": 1.5}}
+	@Override
+	public java.util.Map<String, Object> subjectAvg(Long memberId) throws Exception {
+		// 내신: 과목 코드가 비어 있는 성적이 많아서 과목 이름으로 국영수를 나눔 (공통국어1 → 국어, 대수 → 수학 등)
+		// 과목마다 (등급 × 학점) 합 / 학점 합 = 학점 가중 평균 (내신 평균 카드와 같은 계산)
+		java.util.Map<String, double[]> sum = new java.util.HashMap<>(); // 과목 → [등급×학점 합, 학점 합]
+		for (SchoolScoreSubject s : schoolScoreSubjectRepository.findGradedSubjects(memberId)) {
+			String kem = kemOf(s.getSubject());
+			if (kem == null) continue; // 국영수가 아닌 과목(통합사회, 물리학 등)은 빼기
+			double[] acc = sum.computeIfAbsent(kem, k -> new double[2]);
+			acc[0] += s.getRankGrade() * s.getCredit();
+			acc[1] += s.getCredit();
+		}
+		java.util.Map<String, Double> naesin = emptyKem();
+		sum.forEach((kem, acc) -> {
+			if (acc[1] > 0) naesin.put(kem, round2(acc[0] / acc[1]));
+		});
+		java.util.Map<String, Double> mock = emptyKem();
+		for (Object[] row : mockScoreAreaRepository.mockSubjectAvg(memberId)) {
+			mock.put((String) row[0], round2(row[1]));
+		}
+
+		java.util.Map<String, Object> res = new java.util.LinkedHashMap<>();
+		res.put("naesin", naesin);
+		res.put("mock", mock);
+		return res;
+	}
+
+	// 과목 이름 → 국어 / 영어 / 수학 (아니면 null)
+	// 아래 codeOfName(성적 저장 때 쓰는 과목 이름 → 코드 규칙)을 그대로 쓰고 화면용 이름으로만 바꿈
+	private String kemOf(String name) {
+		String code = codeOfName(name);
+		if ("KOREAN".equals(code)) return "국어";
+		if ("ENGLISH".equals(code)) return "영어";
+		if ("MATH".equals(code)) return "수학";
+		return null;
+	}
+
+	// 국어 · 영어 · 수학 순서로 빈 칸(null) 3개 - 성적 없는 과목도 화면에 "-"로 나오게
+	private java.util.Map<String, Double> emptyKem() {
+		java.util.Map<String, Double> m = new java.util.LinkedHashMap<>();
+		m.put("국어", null);
+		m.put("영어", null);
+		m.put("수학", null);
+		return m;
+	}
+
+	// 소수 둘째 자리 반올림 (값 없으면 null)
+	private Double round2(Object v) {
+		if (v == null) return null;
+		return BigDecimal.valueOf(((Number) v).doubleValue()).setScale(2, RoundingMode.HALF_UP).doubleValue();
+	}
+
 	// 내신 + 정시 상세 보기
 	@Override
 	public List<SchoolScoreSubjectDto> getNaesinDetail(Long memberId, Long scoreId) throws Exception {
@@ -291,6 +345,8 @@ public class ScoreServiceImpl implements ScoreService {
 	private static final String[] ENGLISH_KEYS = {"영어", "영미"};
 	private static final String[] MATH_KEYS = {"수학", "대수", "미적분", "확률", "통계", "기하"};
 	private static final String[] KOREAN_KEYS = {"국어", "문학", "독서", "화법", "작문", "언어", "매체", "고전"};
+	// 제2외국어 · 한문 - 이름에 "국어", "작문", "문학" 등이 들어 있어도 국어가 아님 (중국어 → "국어", 중국어 작문 등)
+	private static final String[] FOREIGN_KEYS = {"중국어", "일본어", "독일어", "프랑스어", "스페인어", "러시아어", "아랍어", "베트남어", "한문"};
 
 	private String codeOfName(String name) {
 		if(name == null) return null;
@@ -298,6 +354,7 @@ public class ScoreServiceImpl implements ScoreService {
 		// 영어를 먼저 봄 - "영어 독해와 작문"(작문), "영미 문학 읽기"(문학)가 국어로 잡히지 않게
 		if(containsAny(n, ENGLISH_KEYS)) return "ENGLISH";
 		if(containsAny(n, MATH_KEYS)) return "MATH";
+		if(containsAny(n, FOREIGN_KEYS)) return null; // 제2외국어 · 한문은 국영수 아님 (국어 검사보다 먼저)
 		if(containsAny(n, KOREAN_KEYS)) return "KOREAN";
 		return null;
 	}

@@ -17,6 +17,8 @@ public interface ScoreService {
 	List<MockScoreDto> getMockList(Long memberId) throws Exception;
 	// 내신 전체 평균
 	Double naesinTotalAvg(Long memberId) throws Exception;
+	// 국영수 과목별 평균: {"naesin": {"국어": 1.5, "영어": null, "수학": 2.0}, "mock": {...}}
+	java.util.Map<String, Object> subjectAvg(Long memberId) throws Exception;
 	// 상세 보기
 	List<SchoolScoreSubjectDto> getNaesinDetail(Long memberId, Long scoreId) throws Exception;
 	List<MockScoreAreaDto> getMockDetail(Long memberId, Long mockId) throws Exception;
