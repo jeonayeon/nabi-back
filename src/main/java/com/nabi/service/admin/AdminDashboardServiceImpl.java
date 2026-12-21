@@ -127,7 +127,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 	@Override
 	public List<InquiryDto> inquiryPending() throws Exception {
 		
-		List<Inquiry> inquiry = inquiryRepository.findTop3ByStatusOrderByCreatedAtDesc("PENDING");
+		// 문의 상태는 "WAIT"(미답변) / "COMPLETED"(답변완료) 두 값만 사용 — PENDING 아님
+		List<Inquiry> inquiry = inquiryRepository.findTop3ByStatusOrderByCreatedAtDesc("WAIT");
 		
 		return inquiry.stream().map(Inquiry::toDto).collect(Collectors.toList());
 	}
