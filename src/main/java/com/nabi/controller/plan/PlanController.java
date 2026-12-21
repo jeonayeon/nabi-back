@@ -51,24 +51,30 @@ public class PlanController {
 		return ResponseEntity.ok(planCreditService.info(principalDetails.getMember().getMemberId()));
 	}
 
-	//ai제안 개념 화면에 들어올 때: 카드가 이미 있는지. 없으면 화면이 크레딧을 확인받고 아래 주소를 부른다
+	//ai제안 학습 세트(개념 카드 + 예제 5문제) 상태. 할 일 상세와 개념 화면이 부른다
+	//needCredit이면 화면이 크레딧을 확인받고 아래 주소를 부른다
 	@GetMapping("/plan/study/concept/state")
 	public ResponseEntity<Map<String, Object>> conceptState(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId) {
 		try {
-			return ResponseEntity.ok(planMakeService.conceptState(principalDetails.getMember().getMemberId(), studyId));
+			return ResponseEntity.ok(planStudyService.setState(principalDetails.getMember().getMemberId(), studyId));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
 		}
 	}
 
-	//ai제안 개념 만들기: 저장된 카드가 있으면 그대로, 없으면 크레딧을 받고 AI로 만들어 저장한다. 응답의 planType으로 화면 테마를 고른다
+	//ai제안 [학습 시작]: 세트에 없는 것이 있으면 크레딧을 받고 개념 카드를 만들고(문제는 뒤에서), 카드를 준다
+	//이미 다 있으면 저장된 카드를 그대로 준다. 응답의 planType으로 화면 테마를 고른다
 	@PostMapping("/plan/study/concept")
 	public ResponseEntity<Map<String, Object>> makeConcept(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId) {
 		try {
-			return ResponseEntity.ok(planMakeService.makeConcept(principalDetails.getMember().getMemberId(), studyId));
+			Long memberId = principalDetails.getMember().getMemberId();
+			boolean created = planStudyService.startSet(memberId, studyId);
+			Map<String, Object> out = planMakeService.makeConcept(memberId, studyId);
+			out.put("created", created);
+			return ResponseEntity.ok(out);
 		} catch (PlanCreditException e) {
 			return e.toResponse();
 		} catch (Exception e) {
