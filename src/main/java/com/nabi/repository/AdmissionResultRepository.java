@@ -16,4 +16,10 @@ public interface AdmissionResultRepository extends JpaRepository<AdmissionResult
 	List<AdmissionResult> findByVerificationStatusAndAdmPeriodAndMember_StatsAgreeTrue(String verificationStatus, String admPeriod);
 
 	List<AdmissionResult> findTop3ByVerificationStatusOrderByCreatedAtDesc(String status);
+
+	// 전체 건수 카운트 — 검증 상태별
+	long countByVerificationStatus(String verificationStatus);
+
+	// 쿠폰 상태별 카운트
+	long countByCouponStatus(String couponStatus);
 }

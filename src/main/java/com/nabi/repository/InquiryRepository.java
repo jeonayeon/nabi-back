@@ -17,4 +17,7 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
 	Optional<Inquiry> findByInquiryIdAndMember_MemberId(Long inquiryId, Long memberId);
 	
 	List<Inquiry> findTop3ByStatusOrderByCreatedAtDesc(String status);
+
+	// 대시보드 처리 대기 건수
+	long countByStatus(String status);
 }
