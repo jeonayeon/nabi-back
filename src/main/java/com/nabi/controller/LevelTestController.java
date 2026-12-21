@@ -1,6 +1,7 @@
 
 package com.nabi.controller;
 
+import com.nabi.dto.leveltest.LevelTestSubjectHistoryDto;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -397,5 +398,18 @@ public class LevelTestController {
 	                    memberId,
 	                    sessionId
 	            );
+	}
+
+	@GetMapping("/home/active")
+	public LevelTestHomeResponseDto getActiveHome(Authentication authentication) {
+		return levelTestHomeService.getActiveHome(getMemberId(authentication));
+	}
+
+	@GetMapping("/history/subject")
+	public LevelTestSubjectHistoryDto getSubjectHistory(
+			Authentication authentication,
+			@RequestParam("subject") String subject,
+			@RequestParam(value = "page", defaultValue = "0") int page) {
+		return levelTestHistoryService.getSubjectHistory(getMemberId(authentication), subject, page);
 	}
 }
