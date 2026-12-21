@@ -26,16 +26,27 @@ public class PlanMembershipWebConfig implements WebMvcConfigurer {
 			"/weekCheck/**",
 	};
 
+	// 플랜 만들기에서 AI를 부르는 주소: 저장할 크레딧이 있어야 한다 (/confirm은 저장하면서 직접 확인한다)
+	private static final String[] MAKE_AI = {
+			"/fill", "/toc", "/interpret", "/ratio", "/needTime", "/plan", "/plan/days", "/draft",
+	};
+
 	@Autowired
 	private PlanMembershipInterceptor planMembershipInterceptor;
+
+	@Autowired
+	private PlanCreditInterceptor planCreditInterceptor;
 
 	@Override
 	public void addInterceptors(InterceptorRegistry registry) {
 		List<String> paths = new ArrayList<>();
+		List<String> makeAi = new ArrayList<>();
 		for (String type : new String[] { "/naesinPlaner", "/jeongsiPlaner" }) {
 			for (String p : PER_TYPE) paths.add(type + p);
+			for (String p : MAKE_AI) makeAi.add(type + p);
 		}
 		paths.add("/plan/study/**");   // 학습 제안: 개념 카드·예제 문제·묻기·채점
 		registry.addInterceptor(planMembershipInterceptor).addPathPatterns(paths);
+		registry.addInterceptor(planCreditInterceptor).addPathPatterns(makeAi);   // 멤버십 확인 다음
 	}
 }
