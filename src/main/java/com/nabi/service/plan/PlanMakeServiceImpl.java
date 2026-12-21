@@ -104,6 +104,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	@Autowired
 	private PlanSimilarService planSimilarService;
  
+	// 플랜 저장·제안 학습의 크레딧
+	@Autowired
+	private PlanCreditService planCreditService;
+
 	@Autowired
 	private PlatformTransactionManager transactionManager;
 
@@ -154,6 +158,18 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return out;
 	}
 
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Object> conceptState(Long memberId, Long studyId) throws Exception {
+		Study study = suggestStudyOf(memberId, studyId);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("made", study.getSourceSuggest().getConceptCreatedAt() != null);
+		out.put("canMake", "ACTIVE".equals(study.getPlan().getStatus()));
+		out.put("planType", study.getPlan().getPlanType());
+		out.put("title", study.getTitle());
+		return out;
+	}
+
 	// 개념 화면용 응답 (트랜잭션 안에서 부른다)
 	private Map<String, Object> conceptView(Study study, boolean created) throws Exception {
 		Long studyId = study.getStudyId();
@@ -187,7 +203,8 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return ensureConcept(studyId);
 	}
 
-	// 같은 할 일의 개념 카드를 동시에 두 번 만들지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침)
+	// 같은 제안의 개념 카드를 동시에 두 번 만들지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침). 키는 suggestId:
+	// 한 제안이 여러 날의 할 일로 나뉘어도 카드와 크레딧은 한 번이다
 	private static final Map<Long, CompletableFuture<Void>> CONCEPT_GENERATING = new ConcurrentHashMap<>();
 
 	// 개념 카드가 없으면 AI로 만들어 plan_suggestion.concept에 저장한다. 새로 만들었으면 true
@@ -219,16 +236,33 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				body.put("_sources", sources);                      // 카드에 붙여 저장한다 (Python에는 안 보낸다)
 			}
 			body.put("hasPassage", !"MATH".equals(code));
+			body.put("_suggestId", ps.getSuggestId());
+			body.put("_memberId", m.getMemberId());
 			return body;
 		});
 		if (py == null) return false;
+		Long suggestId = (Long) py.remove("_suggestId");
+		Long memberId = (Long) py.remove("_memberId");
 		CompletableFuture<Void> mine = new CompletableFuture<>();
-		CompletableFuture<Void> running = CONCEPT_GENERATING.putIfAbsent(studyId, mine);
+		CompletableFuture<Void> running = CONCEPT_GENERATING.putIfAbsent(suggestId, mine);
 		if (running != null) {                                    // 다른 요청이 만드는 중: 끝날 때까지 기다린다
-			running.get(2, TimeUnit.MINUTES);
+			try {
+				running.get(2, TimeUnit.MINUTES);
+			} catch (java.util.concurrent.ExecutionException e) {  // 크레딧 부족을 그대로 알리려고 원래 예외를 꺼낸다
+				throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+			}
 			return false;
 		}
+		String creditKey = null;
 		try {
+			// 차례를 얻기 직전에 다른 요청이 만들었으면 크레딧을 쓰지 않는다
+			boolean made = Boolean.TRUE.equals(tx.execute(s -> freshSuggest(suggestStudy(studyId)).getConceptCreatedAt() != null));
+			if (made) {
+				mine.complete(null);
+				return false;
+			}
+			creditKey = planCreditService.reserveSuggest(memberId, suggestId);   // 모자라면 AI를 부르기 전에 막힌다
+			final String key = creditKey;
 			long t1 = System.currentTimeMillis();
 			Object sources = py.remove("_sources");
 			Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/concept", py);
@@ -237,20 +271,31 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			String card = json(cardMap);
 			tx.executeWithoutResult(s -> {
 				PlanSuggestion ps = freshSuggest(suggestStudy(studyId));
-				if (ps.getConceptCreatedAt() != null) return;      // 그사이 다른 곳에서 저장했으면 덮어쓰지 않는다
+				if (ps.getConceptCreatedAt() != null) {            // 그사이 다른 곳에서 저장했으면 덮어쓰지 않고 크레딧을 돌려준다
+					planCreditService.refundSuggest(memberId, key);
+					return;
+				}
 				ps.setConcept(card);
 				ps.setConceptCreatedAt(java.time.LocalDateTime.now());
 				planSuggestionRepository.save(ps);
+				planCreditService.completeSuggest(memberId, key);  // 카드 저장과 함께 확정
 			});
 			System.out.println("[concept] study " + studyId + " 생성 python " + (System.currentTimeMillis() - t1)
 					+ "ms, usage " + res.get("usage"));
 			mine.complete(null);
 			return true;
 		} catch (Exception e) {
+			if (creditKey != null) {
+				try {
+					planCreditService.refundSuggest(memberId, creditKey);
+				} catch (Exception re) {                          // 못 돌려줘도 차감이 남아 있어 다음에 열 때 이어 쓴다
+					System.out.println("[concept] 크레딧 환불 실패 " + creditKey + ": " + re.getMessage());
+				}
+			}
 			mine.completeExceptionally(e);
 			throw e;
 		} finally {
-			CONCEPT_GENERATING.remove(studyId);
+			CONCEPT_GENERATING.remove(suggestId);
 		}
 	}
 
@@ -3148,7 +3193,11 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 					|| !(result.get("days") instanceof List)) {
 				throw new IllegalArgumentException("초안이 없어요");
 			}
-	 
+
+			// 크레딧을 맨 먼저 받는다: 회원 행을 잠가서 [확인]을 두 번 눌러도 차례로 처리되고,
+			// 두 번째 요청은 아래 진행 중 플랜 확인에서 막힌다. 저장이 실패하면 차감도 함께 취소된다
+			planCreditService.chargePlanSave(memberId);
+
 			// 같은 종류의 진행 중 플랜이 있으면 만들 수 없다 (내신, 정시는 하나씩 따로)
 			if (planRepository.existsByMember_MemberIdAndPlanTypeAndStatus(
 			        memberId, planType, "ACTIVE")) {

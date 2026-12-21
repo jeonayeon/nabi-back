@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.plan.PlanCreditException;
 import com.nabi.service.plan.PlanMakeService;
 import com.nabi.service.plan.PlanRoadmapService;
 import com.nabi.service.plan.PlanService;
@@ -198,6 +199,8 @@ public class JeongsiPlanController {
 	public ResponseEntity<Map<String, Object>> confirm(@RequestBody Map<String, Object> req, @AuthenticationPrincipal PrincipalDetails principalDetails) {
 		try {
 			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId(), PLAN_TYPE));
+		} catch(PlanCreditException e) {
+			return e.toResponse();
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

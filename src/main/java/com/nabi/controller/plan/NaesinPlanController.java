@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.plan.PlanCreditException;
 import com.nabi.service.plan.PlanJokboService;
 import com.nabi.service.plan.PlanMakeService;
 import com.nabi.service.plan.PlanRoadmapService;
@@ -233,7 +234,10 @@ public class NaesinPlanController {
 	@PostMapping("/naesinPlaner/confirm")
 	public ResponseEntity<Map<String, Object>> confirm(@RequestBody Map<String, Object> req, @AuthenticationPrincipal PrincipalDetails principalDetails) {
 		try {
-			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId()));
+			// 종류를 넘기는 confirm을 불러야 @Transactional이 걸린다 (인터페이스의 default 메서드를 거치면 걸리지 않는다)
+			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId(), "NAESIN"));
+		} catch(PlanCreditException e) {
+			return e.toResponse();
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
