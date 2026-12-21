@@ -140,7 +140,6 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 
 	@Override
 	public Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception {
-		long t0 = System.currentTimeMillis();
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
 		// 카드는 PlanStudyService.startSet이 크레딧을 받고 만든다. 여기서는 저장된 카드만 보여 준다
 		Map<String, Object> out = tx.execute(s -> {
@@ -154,7 +153,6 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				throw new IllegalStateException(e);
 			}
 		});
-		System.out.println("[concept] study " + studyId + " 저장본 " + (System.currentTimeMillis() - t0) + "ms");
 		return out;
 	}
 
