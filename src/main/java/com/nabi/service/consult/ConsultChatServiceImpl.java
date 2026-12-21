@@ -38,6 +38,8 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 	private ObjectMapper objectMapper;
 	@Autowired
 	private AiLogService aiLogService;
+	@Autowired
+	private ConsultCreditService consultCreditService; // [입시 크레딧] 추가
 	@Value("${gradeAiURL}")
 	private String gradeAiURL;
 	
@@ -88,6 +90,8 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		// 4. 학생이 처음 작성한 질문 - 없으면 빈 글자
 		String question = consultMessageRepository
 				.findFirstByConsult_ConsultIdAndRoleOrderByTurnNoAsc(consultId, "USER")
+				// [처음 질문] 수정: 처음 질문 없이 시작한 상담이면 첫 USER가 2턴 채팅이라, 그게 맨 위 질문으로 또 나오던 것 → 1턴만
+				.filter(msg -> msg.getTurnNo() != null && msg.getTurnNo() == 1)
 				.map(msg -> msg.getContent())
 				.orElse("");
 		pyBody.put("question", question);		
@@ -96,21 +100,29 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		// RestTemplate을 사용해 파이썬 서버에 POST 요청
 		// pyBody : 파이썬으로 전달할 학생 자료
 		// Map.class : 파이썬 응답을 Map 형태로 받는다는 의미
-		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/report", pyBody);
-		if(py == null || py.get("error") != null || py.get("answer") == null) {
-			throw new Exception("상담 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
+		// [입시 크레딧] 추가: 상담 시작 금액 선차감 → 답 저장까지 되면 확정, 중간에 실패하면 돌려줌
+		String creditKey = consultCreditService.reserve(memberId, ConsultCreditService.START, String.valueOf(consultId));
+		Map<String, Object> py;
+		try {
+			py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/report", pyBody);
+			if(py == null || py.get("error") != null || py.get("answer") == null) {
+				throw new Exception("상담 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
+			}
+			
+			// 6. AI 답변 저장 - 내용은 content, 표는 table_data(JSON)
+			consultMessageRepository.save(ConsultMessageDto.builder()
+					.consultId(consultId) // 어떤 상담에 속한 답변인지 저장
+					.role("ASSISTANT") // AI가 작성한 메시지
+					.turnNo(1) // 첫 AI 답변 - 질문+답변이 한 쌍
+					.content(py.get("answer").toString()) // AI가 작성한 상담 글
+					// AI가 작성한 표, java 객체를 JSON 문자열로 바꿔서 저장
+					.tableData(objectMapper.writeValueAsString(py.get("tables"))) 
+					.build().toEntity()); // DTO를 Entity로 변환한 뒤 DB에 저장
+		} catch(Exception e) {
+			consultCreditService.refund(memberId, creditKey);
+			throw e;
 		}
-		
-		
-		// 6. AI 답변 저장 - 내용은 content, 표는 table_data(JSON)
-		consultMessageRepository.save(ConsultMessageDto.builder()
-				.consultId(consultId) // 어떤 상담에 속한 답변인지 저장
-				.role("ASSISTANT") // AI가 작성한 메시지
-				.turnNo(1) // 첫 AI 답변 - 질문+답변이 한 쌍
-				.content(py.get("answer").toString()) // AI가 작성한 상담 글
-				// AI가 작성한 표, java 객체를 JSON 문자열로 바꿔서 저장
-				.tableData(objectMapper.writeValueAsString(py.get("tables"))) 
-				.build().toEntity()); // DTO를 Entity로 변환한 뒤 DB에 저장
+		consultCreditService.complete(memberId, creditKey);
 		
 		// 6-1. 제목을 ai 요약으로 넣기
 		Object aiTitle = py.get("title");
@@ -153,6 +165,8 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		// 6. 내 질문
 		result.put("question", consultMessageRepository
 				.findFirstByConsult_ConsultIdAndRoleOrderByTurnNoAsc(consultId, "USER")
+				// [처음 질문] 수정: 처음 질문 없이 시작한 상담이면 첫 USER가 2턴 채팅이라, 그게 맨 위 질문으로 또 나오던 것 → 1턴만
+				.filter(msg -> msg.getTurnNo() != null && msg.getTurnNo() == 1)
 				.map(msg -> msg.getContent())
 				.orElse(""));
 		// 제목
@@ -263,20 +277,31 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("question", question.trim());
 		
 		// 6. 파이썬 호출
-		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/chat/" + consultId, pyBody);
-		if(py == null || py.get("error") != null || py.get("answer") == null) {
-			throw new Exception("채팅 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
-		}		
-		
-		// 7. 답변 저장
-		List<?> tables = py.get("tables") == null ? new ArrayList<>() : (List<?>) py.get("tables");
-		consultMessageRepository.save(ConsultMessageDto.builder()
-				.consultId(consultId)
-				.content(py.get("answer").toString())
-				.role("ASSISTANT")
-				.turnNo(turnNo)
-				.tableData(tables.isEmpty() ? null : objectMapper.writeValueAsString(tables))
-				.build().toEntity());
+		// [입시 크레딧] 추가 → [대화 기본+추가] 수정: 기본 + 표 추가분 따로 선차감
+		//   → 기본은 늘 확정, 표 추가분은 답에 표가 있으면 확정 · 없으면 돌려줌 (settleChat)
+		String[] creditKeys = consultCreditService.reserveChat(memberId, consultId + ":" + turnNo);
+		Map<String, Object> py;
+		List<?> tables;
+		try {
+			py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/chat/" + consultId, pyBody);
+			if(py == null || py.get("error") != null || py.get("answer") == null) {
+				throw new Exception("채팅 답변 실패 " + (py == null ? "응답 없음" : py.get("error")));
+			}		
+			
+			// 7. 답변 저장
+			tables = py.get("tables") == null ? new ArrayList<>() : (List<?>) py.get("tables");
+			consultMessageRepository.save(ConsultMessageDto.builder()
+					.consultId(consultId)
+					.content(py.get("answer").toString())
+					.role("ASSISTANT")
+					.turnNo(turnNo)
+					.tableData(tables.isEmpty() ? null : objectMapper.writeValueAsString(tables))
+					.build().toEntity());
+		} catch(Exception e) {
+			consultCreditService.refundChat(memberId, creditKeys);
+			throw e;
+		}
+		consultCreditService.settleChat(memberId, creditKeys, !tables.isEmpty());
 		
 		// 8. 프론트로
 		Map<String, Object> result = new HashMap<>();
@@ -409,17 +434,25 @@ public class ConsultChatServiceImpl implements ConsultChatService {
 		pyBody.put("history", history);
 		
 		// 4. 파이썬 호출 - 요약
-		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/summary/" + consultId, pyBody);
-		
-		if(py == null || py.get("error") != null || py.get("univVerdict") == null) {
-			throw new Exception("요약 실패 " + (py == null ? "응답 없음" : py.get("error")));
+		// [입시 크레딧] 추가: 요약 금액 선차감 → 성공하면 확정, 실패하면 돌려줌
+		String creditKey = consultCreditService.reserve(memberId, ConsultCreditService.SUMMARY, String.valueOf(consultId));
+		try {
+			Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/summary/" + consultId, pyBody);
+			
+			if(py == null || py.get("error") != null || py.get("univVerdict") == null) {
+				throw new Exception("요약 실패 " + (py == null ? "응답 없음" : py.get("error")));
+			}
+			
+			// 5. 요약 저장 - JSON 칸이라 글자 · 배열 모두 JSON 글자로 바꿔서 넣음
+			summary.setScoreAnalysis(objectMapper.writeValueAsString(py.get("scoreAnalysis")));
+			summary.setUnivVerdict(objectMapper.writeValueAsString(py.get("univVerdict")));
+			summary.setEffortDirection(objectMapper.writeValueAsString(py.get("effortDirection")));
+			summary.setSeteukDirection(objectMapper.writeValueAsString(py.get("seteukDirection")));
+		} catch(Exception e) {
+			consultCreditService.refund(memberId, creditKey);
+			throw e;
 		}
-		
-		// 5. 요약 저장 - JSON 칸이라 글자 · 배열 모두 JSON 글자로 바꿔서 넣음
-		summary.setScoreAnalysis(objectMapper.writeValueAsString(py.get("scoreAnalysis")));
-		summary.setUnivVerdict(objectMapper.writeValueAsString(py.get("univVerdict")));
-		summary.setEffortDirection(objectMapper.writeValueAsString(py.get("effortDirection")));
-		summary.setSeteukDirection(objectMapper.writeValueAsString(py.get("seteukDirection")));
+		consultCreditService.complete(memberId, creditKey);
 		summary.setTotalTurn(all.isEmpty() ? 1 : all.get(all.size() - 1).getTurnNo());
 		consult.setEndedAt(LocalDateTime.now());
 		// save없이 트랙잭션 끝날때 update
