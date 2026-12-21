@@ -34,10 +34,13 @@ public class AdminCertController {
 		try {
 			List<AdmissionResultDto> certList = adminCertService.certList(page);
 			PageInfo pageInfo = adminCertService.certPageInfo(page);
-			
+
 			result.put("certList", certList);
 			result.put("pageInfo", pageInfo);
-			
+			// 전체 카운트 — 프론트 카드에서 사용
+			result.put("pendingCount", adminCertService.countByVerificationStatus("PENDING"));
+			result.put("waitCouponCount", adminCertService.countByCouponStatus("WAIT"));
+
 			return ResponseEntity.ok(result);
 		} catch (Exception e) {
 			e.printStackTrace();

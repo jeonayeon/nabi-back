@@ -134,4 +134,15 @@ public class AdminCertServiceImpl implements AdminCertService {
 		return cert.getProofId();
 	}
 
+	// 검증 상태별 전체 카운트
+	@Override
+	public long countByVerificationStatus(String status) {
+		return admissionResultRepository.countByVerificationStatus(status);
+	}
+
+	// 쿠폰 상태별 전체 카운트
+	@Override
+	public long countByCouponStatus(String status) {
+		return admissionResultRepository.countByCouponStatus(status);
+	}
 }

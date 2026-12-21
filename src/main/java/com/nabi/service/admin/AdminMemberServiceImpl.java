@@ -10,9 +10,11 @@ import org.springframework.stereotype.Service;
 import com.nabi.dto.MemberDto;
 import com.nabi.dto.UsageDto;
 import com.nabi.entity.Member;
+import com.nabi.entity.Notification;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.JokboRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.repository.NotificationRepository;
 import com.nabi.repository.PlanRepository;
 import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.admin.AdminMemberRepository;
@@ -39,6 +41,9 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 	
 	@Autowired
 	private JokboRepository jokboRepository;
+
+	@Autowired
+	private NotificationRepository notificationRepository;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -92,7 +97,7 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 	
 	
 	
-	// 3. 이용 정지와 정지 해제
+	// 3. 이용 정지 — 해당 회원에게 알림 전송
 	@Override
 	public Long memberSuspend(Long memberId, String reason) throws Exception {
 		
@@ -100,6 +105,18 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 		member.setStatus("SUSPENDED");
 		member.setSuspendedReason(reason);
 		memberRepository.save(member);
+
+		// 정지 알림
+		Notification noti = Notification.builder()
+			.member(member)
+			.category("ACCOUNT")
+			.title("이용 정지 안내")
+			.content("회원님의 계정이 이용 정지되었습니다. 사유: " + reason)
+			.isRead(false)
+			.sentAt(LocalDateTime.now())
+			.status("SENT")
+			.build();
+		notificationRepository.save(noti);
 		
 		return memberId;
 	}
@@ -113,6 +130,18 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 		member.setStatus("ACTIVE");
 		member.setSuspendedReason(null);
 		memberRepository.save(member);
+
+		// 정지 해제 알림
+		Notification noti = Notification.builder()
+			.member(member)
+			.category("ACCOUNT")
+			.title("이용 정지 해제 안내")
+			.content("회원님의 계정 이용 정지가 해제되었습니다. 정상적으로 서비스를 이용하실 수 있습니다.")
+			.isRead(false)
+			.sentAt(LocalDateTime.now())
+			.status("SENT")
+			.build();
+		notificationRepository.save(noti);
 		
 		return memberId;
 	}
