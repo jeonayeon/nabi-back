@@ -73,19 +73,31 @@ public class AdminInquiryServiceImpl implements AdminInquiryService {
 		inquiry.setAnsweredAt(LocalDateTime.now());
 		inquiryRepository.save(inquiry);
 		
-		// 알림 전송
-		NotificationDto notiDto = new NotificationDto();
-		notiDto.setMemberId(inquiry.getMember().getMemberId());
-		notiDto.setTitle("문의 답변 완료");
-		notiDto.setContent("문의하신 내용에 답변이 등록되었습니다.");
-		notiDto.setCategory("ANSWERED");
-		notiDto.setSentAt(LocalDateTime.now());
-		notiDto.setLinkUrl("/mypage/inquiry?inquiryId=" + inquiry.getInquiryId());
-		memberService.firebaseSendMessage(notiDto);
-		
+		// 알림 전송 — 실패해도 "답변 저장"은 성공으로 처리 (fcmToken 없을 때 메인 로직 500 방지)
+		try {
+			NotificationDto notiDto = new NotificationDto();
+			notiDto.setMemberId(inquiry.getMember().getMemberId());
+			notiDto.setTitle("문의 답변 완료");
+			notiDto.setContent("문의하신 내용에 답변이 등록되었습니다.");
+			notiDto.setCategory("ANSWERED");
+			notiDto.setSentAt(LocalDateTime.now());
+			notiDto.setLinkUrl("/mypage/inquiry?inquiryId=" + inquiry.getInquiryId());
+			memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
+
 		return inquiry.getInquiryId();
 	}
 
+	// 4. 관리자용 첨부파일 조회
+	//    팀원의 /mypage/inquiry/download 와 달리 memberId 체크 없이 inquiryId 로만 조회
+	//    (관리자는 누가 쓴 문의든 파일 열람 가능해야 하므로)
+	@Override
+	public InquiryDto inquiryDownload(Long inquiryId) throws Exception {
 
+		Inquiry inquiry = inquiryRepository.findById(inquiryId)
+				.orElseThrow(() -> new Exception("존재하지 않는 문의건입니다."));
+
+		return inquiry.toDto();
+	}
 
 }

@@ -1,6 +1,7 @@
 package com.nabi.service.auth;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.web.multipart.MultipartFile;
 
@@ -32,6 +33,8 @@ public interface MemberService {
     void firebaseSendMessage(NotificationDto notificationDto) throws Exception;
 	void fcmNoticeConfirm(Long notiId) throws Exception;
 	Integer fcmNoticeCount(Long memberId) throws Exception;
+	void fcmNoticeAllConfirm(Long memberId) throws Exception;                       // 모두 읽음
+	void updateNotificationSettings(Long memberId, Map<String, Boolean> settings) throws Exception;  // 알림 설정 저장
 
 	// 5. 회원 탈퇴
 	void withdraw(Long memberId, String withdrawReason) throws Exception;

@@ -82,15 +82,17 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		jokbo.setReviewedAt(LocalDateTime.now());
 		jokboRepository.save(jokbo);
 		
-		// 알림 전송
-	    NotificationDto notiDto = new NotificationDto();
-	    notiDto.setMemberId(jokbo.getMember().getMemberId());
-	    notiDto.setTitle("족보 승인 반려");
-	    notiDto.setContent("업로드하신 족보가 반려되었습니다. 사유: " + rejectReason);
-	    notiDto.setCategory("JOKBO");
-	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/jokbo?tab=mine");
-	    memberService.firebaseSendMessage(notiDto);
+		// 알림 전송 — 실패해도 "반려" 자체는 성공으로 처리 (fcmToken 없을 때 메인 로직 500 방지)
+		try {
+		    NotificationDto notiDto = new NotificationDto();
+		    notiDto.setMemberId(jokbo.getMember().getMemberId());
+		    notiDto.setTitle("족보 승인 반려");
+		    notiDto.setContent("업로드하신 족보가 반려되었습니다. 사유: " + rejectReason);
+		    notiDto.setCategory("JOKBO");
+		    notiDto.setSentAt(LocalDateTime.now());
+		    notiDto.setLinkUrl("/jokbo?tab=mine");
+		    memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
 
 		return jokbo.getJokboId();
 	}
@@ -113,16 +115,18 @@ public class AdminJokboServiceImpl implements AdminJokboService {
 		// 승인 신호 → JokboAutoAnalyzer가 커밋 뒤 바로 분석
 		eventPublisher.publishEvent(new JokboApprovedEvent(jokbo.getJokboId()));
 		
-		// 알림 전송
-	    NotificationDto notiDto = new NotificationDto();
-	    notiDto.setMemberId(jokbo.getMember().getMemberId());
-	    notiDto.setTitle("족보 승인 완료");
-	    notiDto.setContent("업로드하신 족보가 승인되었습니다.");
-	    notiDto.setCategory("JOKBO");
-	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/jokbo?tab=mine");
-	    memberService.firebaseSendMessage(notiDto);
-		
+		// 알림 전송 — 실패해도 "승인" 자체는 성공으로 처리
+		try {
+		    NotificationDto notiDto = new NotificationDto();
+		    notiDto.setMemberId(jokbo.getMember().getMemberId());
+		    notiDto.setTitle("족보 승인 완료");
+		    notiDto.setContent("업로드하신 족보가 승인되었습니다.");
+		    notiDto.setCategory("JOKBO");
+		    notiDto.setSentAt(LocalDateTime.now());
+		    notiDto.setLinkUrl("/jokbo?tab=mine");
+		    memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
+
 		return jokbo.getJokboId();
 	}
 	

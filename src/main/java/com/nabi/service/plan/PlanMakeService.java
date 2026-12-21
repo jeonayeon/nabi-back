@@ -28,9 +28,11 @@ public interface PlanMakeService {
 	// 제안 할 일(studyId)의 개념 카드: 저장된 게 있으면 그대로, 없으면 AI로 만들어 제안에 저장한다
 	// 내신·정시 공통: 플랜 종류는 할 일(study)의 플랜에서 읽는다
 	Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception;
+	// 개념 화면에 들어올 때: 카드가 이미 있는지(made), 새로 만들 수 있는지(canMake). AI를 부르지 않는다
+	Map<String, Object> conceptState(Long memberId, Long studyId) throws Exception;
 	// 개념 화면에서 직접 쓴 질문에 답한다. 저장하지 않는다
 	Map<String, Object> askConcept(Long memberId, Long studyId, String question, Object history) throws Exception;
-	// 개념 카드를 미리 만든다(학생 요청 없이: 확정 시점·배치 등). 이미 있으면 false
+	// 개념 카드가 없으면 만든다. 이미 있으면 false. 만들 때 플랜 주인의 크레딧을 쓰므로 학생 모르게 미리 부르지 않는다
 	boolean prepareConcept(Long studyId) throws Exception;
 	// 예제 문제 만들기·불러오기·제출·결과는 PlanStudyService로 옮겼다
 

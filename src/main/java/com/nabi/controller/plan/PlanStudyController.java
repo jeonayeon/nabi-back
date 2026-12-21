@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.plan.PlanMakeService;
 import com.nabi.service.plan.PlanStudyService;
 
 /**
@@ -24,12 +26,20 @@ public class PlanStudyController {
 	@Autowired
 	private PlanStudyService planStudyService;
 
+	@Autowired
+	private PlanMakeService planMakeService;
+
+	//개념 카드가 아직 없으면 409: 화면이 개념 화면으로 보낸다 (크레딧은 개념 화면에서 확인받고 쓴다)
 	//ai제안 예제 5문제: 처음엔 AI로 만들어 저장(약 25초), 다음부터는 저장본. 정답·해설·힌트는 빼고 보낸다
 	@PostMapping("/plan/study/problems")
 	public ResponseEntity<Map<String, Object>> getProblems(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId) {
 		try {
-			return ResponseEntity.ok(planStudyService.getProblems(principalDetails.getMember().getMemberId(), studyId));
+			Long memberId = principalDetails.getMember().getMemberId();
+			if (!Boolean.TRUE.equals(planMakeService.conceptState(memberId, studyId).get("made"))) {
+				return ResponseEntity.status(HttpStatus.CONFLICT).body(null);
+			}
+			return ResponseEntity.ok(planStudyService.getProblems(memberId, studyId));
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

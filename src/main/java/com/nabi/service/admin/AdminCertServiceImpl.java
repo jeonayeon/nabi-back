@@ -87,17 +87,18 @@ public class AdminCertServiceImpl implements AdminCertService {
 		admissionResultRepository.save(cert);
 		
 		
-		// 알림 전송
-	    NotificationDto notiDto = new NotificationDto();
-	    notiDto.setMemberId(cert.getMember().getMemberId());
-	    notiDto.setTitle("합격 인증 승인");
-	    notiDto.setContent("업로드하신 합격 인증이 승인되었습니다.");
-	    notiDto.setCategory("CERT");
-	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/consult/result");
-	    memberService.firebaseSendMessage(notiDto);
-	    
-	    
+		// 알림 전송 — 실패해도 "승인" 자체는 성공으로 처리
+		try {
+		    NotificationDto notiDto = new NotificationDto();
+		    notiDto.setMemberId(cert.getMember().getMemberId());
+		    notiDto.setTitle("합격 인증 승인");
+		    notiDto.setContent("업로드하신 합격 인증이 승인되었습니다.");
+		    notiDto.setCategory("CERT");
+		    notiDto.setSentAt(LocalDateTime.now());
+		    notiDto.setLinkUrl("/consult/result");
+		    memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
+
 		return cert.getProofId();
 	}
 
@@ -118,17 +119,18 @@ public class AdminCertServiceImpl implements AdminCertService {
 		admissionResultRepository.save(cert);
 		
 		
-		// 알림 전송
-	    NotificationDto notiDto = new NotificationDto();
-	    notiDto.setMemberId(cert.getMember().getMemberId());
-	    notiDto.setTitle("합격 인증 반려");
-	    notiDto.setContent("업로드하신 합격 인증이 반려되었습니다. 사유: " + rejectReason);
-	    notiDto.setCategory("CERT");
-	    notiDto.setSentAt(LocalDateTime.now());
-	    notiDto.setLinkUrl("/consult/result");
-	    memberService.firebaseSendMessage(notiDto);
-	    
-	    
+		// 알림 전송 — 실패해도 "반려" 자체는 성공으로 처리
+		try {
+		    NotificationDto notiDto = new NotificationDto();
+		    notiDto.setMemberId(cert.getMember().getMemberId());
+		    notiDto.setTitle("합격 인증 반려");
+		    notiDto.setContent("업로드하신 합격 인증이 반려되었습니다. 사유: " + rejectReason);
+		    notiDto.setCategory("CERT");
+		    notiDto.setSentAt(LocalDateTime.now());
+		    notiDto.setLinkUrl("/consult/result");
+		    memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
+
 		return cert.getProofId();
 	}
 

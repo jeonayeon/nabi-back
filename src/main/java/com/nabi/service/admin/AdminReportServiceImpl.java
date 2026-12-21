@@ -73,16 +73,21 @@ public class AdminReportServiceImpl implements AdminReportService {
 		report.setStatus("DONE");
 		reportRepository.save(report);
 		
-		// 알림 전송
-		NotificationDto notiDto = new NotificationDto();
-		notiDto.setMemberId(report.getMember().getMemberId());
-		notiDto.setTitle("오류 신고 처리 완료");
-		notiDto.setContent("신고하신 오류가 처리되었습니다.");
-		notiDto.setCategory("REPORT");
-		notiDto.setSentAt(LocalDateTime.now());
-		notiDto.setLinkUrl("/mypage/report?reportId=" + report.getReportId());
-		memberService.firebaseSendMessage(notiDto);
-		
+		// 알림 전송 — 실패해도 "처리 완료" 자체는 성공으로 처리해야 하므로 try-catch 로 감쌈
+		// (수신자 fcmToken 이 없으면 firebaseSendMessage 가 Exception 던지는데, 그게 전파되면 메인 로직까지 400 처리됨)
+		try {
+			NotificationDto notiDto = new NotificationDto();
+			notiDto.setMemberId(report.getMember().getMemberId());
+			notiDto.setTitle("오류 신고 처리 완료");
+			notiDto.setContent("신고하신 오류가 처리되었습니다.");
+			notiDto.setCategory("REPORT");
+			notiDto.setSentAt(LocalDateTime.now());
+			notiDto.setLinkUrl("/mypage/report?reportId=" + report.getReportId());
+			memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) {
+			e.printStackTrace();   // 알림만 실패 — 로그만 남기고 계속 진행
+		}
+
 		return report.getReportId();
 	}
 
