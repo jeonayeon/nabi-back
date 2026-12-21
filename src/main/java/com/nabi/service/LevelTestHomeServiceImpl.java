@@ -690,4 +690,24 @@ public class LevelTestHomeServiceImpl
             );
         }
     }
+
+    // 응시 메인에서는 전체 이력과 미분석 세션 목록을 읽지 않는다.
+    @Override
+    public LevelTestHomeResponseDto getActiveHome(Long memberId) {
+        InProgressTest active = sessionRepository
+                .findFirstByMember_MemberIdAndStatusOrderByStartedAtDescSessionIdDesc(
+                        memberId, "IN_PROGRESS")
+                .map(this::buildInProgressTest)
+                .orElse(null);
+
+        return LevelTestHomeResponseDto.builder()
+                .success(true)
+                .hasInProgressTest(active != null)
+                .inProgressTest(active)
+                .hasPendingAnalysis(sessionRepository.existsByMember_MemberIdAndStatus(
+                        memberId, "ANALYZING"))
+                .completedCount(sessionRepository.countByMember_MemberIdAndStatusAndCompletedAtIsNotNull(
+                        memberId, "COMPLETED"))
+                .build();
+    }
 }

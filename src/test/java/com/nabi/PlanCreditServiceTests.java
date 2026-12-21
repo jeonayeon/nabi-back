@@ -74,14 +74,14 @@ class PlanCreditServiceTests {
 		assertEquals(402, e.toResponse().getStatusCodeValue());
 		assertEquals(49, e.toBody().get("remaining"));
 		assertThrows(PlanCreditException.class, () -> service.checkPlanSave(7L));
-		assertThrows(PlanCreditException.class, () -> service.reserveSuggest(7L, 3L));
+		assertThrows(PlanCreditException.class, () -> service.reserveSuggest(7L, 3L, false));
 		verifyNoInteractions(usage);
 	}
 
 	@Test
 	void 제안은_처음에_700을_받는다() {
 		balance(700);
-		assertEquals("PLAN_SUGGEST:3:1", service.reserveSuggest(7L, 3L));
+		assertEquals("PLAN_SUGGEST:3:1", service.reserveSuggest(7L, 3L, false));
 		verify(usage).reserveInTransaction(7L, "AI_SUGGEST_STUDY", 1, "PLAN_SUGGEST:3:1");
 	}
 
@@ -89,7 +89,7 @@ class PlanCreditServiceTests {
 	void 환불한_뒤_다시_열면_새_번호로_받는다() {
 		balance(700);
 		when(history.existsByEventKey("REFUND:7:PLAN_SUGGEST:3:1")).thenReturn(true);
-		assertEquals("PLAN_SUGGEST:3:2", service.reserveSuggest(7L, 3L));
+		assertEquals("PLAN_SUGGEST:3:2", service.reserveSuggest(7L, 3L, false));
 		verify(usage).reserveInTransaction(7L, "AI_SUGGEST_STUDY", 1, "PLAN_SUGGEST:3:2");
 	}
 
@@ -97,7 +97,36 @@ class PlanCreditServiceTests {
 	void 끝맺지_못한_차감은_잔액이_없어도_이어_쓴다() {
 		balance(0);
 		when(history.existsByEventKey("USE:7:PLAN_SUGGEST:3:1")).thenReturn(true);
-		assertEquals("PLAN_SUGGEST:3:1", service.reserveSuggest(7L, 3L));
+		assertEquals("PLAN_SUGGEST:3:1", service.reserveSuggest(7L, 3L, false));
 		verifyNoInteractions(usage);
+	}
+
+	@Test
+	void 확정된_세트는_다시_받지_않는다() {
+		balance(0);
+		when(history.existsByEventKey("USE:7:PLAN_SUGGEST:3:1")).thenReturn(true);
+		when(history.existsByEventKey("COMPLETE:7:PLAN_SUGGEST:3:1")).thenReturn(true);
+		assertNull(service.reserveSuggest(7L, 3L, true));
+		assertFalse(service.needsSuggestCharge(7L, 3L, true));
+		verifyNoInteractions(usage);
+	}
+
+	@Test
+	void 크레딧_전에_만든_카드는_낸_것으로_본다() {
+		balance(0);
+		assertNull(service.reserveSuggest(7L, 3L, true));
+		assertFalse(service.needsSuggestCharge(7L, 3L, true));
+		assertTrue(service.needsSuggestCharge(7L, 3L, false));
+		verifyNoInteractions(usage);
+	}
+
+	@Test
+	void 문제를_못_만들어_환불했으면_카드가_있어도_다시_받는다() {
+		balance(700);
+		when(history.existsByEventKey("USE:7:PLAN_SUGGEST:3:1")).thenReturn(true);
+		when(history.existsByEventKey("REFUND:7:PLAN_SUGGEST:3:1")).thenReturn(true);
+		assertTrue(service.needsSuggestCharge(7L, 3L, true));
+		assertEquals("PLAN_SUGGEST:3:2", service.reserveSuggest(7L, 3L, true));
+		verify(usage).reserveInTransaction(7L, "AI_SUGGEST_STUDY", 1, "PLAN_SUGGEST:3:2");
 	}
 }

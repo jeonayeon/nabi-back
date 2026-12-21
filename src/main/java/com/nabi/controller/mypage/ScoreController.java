@@ -149,6 +149,19 @@ public class ScoreController {
 		}
 	}
 	
+	// 국영수 과목별 평균 (성적 관리 화면 세 번째 카드)
+	@GetMapping("/mypage/score/subject/avg")
+	public ResponseEntity<Map<String, Object>> subjectAvg(
+			@AuthenticationPrincipal PrincipalDetails principal) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(scoreService.subjectAvg(memberId));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
+
 	// 내신 상세
 	@GetMapping("/mypage/score/naesin/{scoreId}")
 	public ResponseEntity<List<SchoolScoreSubjectDto>> getNaesinDetail(

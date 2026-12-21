@@ -57,6 +57,9 @@ import com.nabi.service.aiLog.AiLogService;
 public class RoadmapServiceImpl implements RoadmapService {
 
 	@Autowired
+	private ConsultCreditService consultCreditService; // [입시 크레딧] 추가
+
+	@Autowired
 	private ConsultMessageRepository consultMessageRepository;
 	@Autowired
 	private AdmissionResultRepository admissionResultRepository;
@@ -250,6 +253,8 @@ public class RoadmapServiceImpl implements RoadmapService {
 	@Override
 	public Map<String, Object> makeRoadmap(Long memberId, String type, List<Long> consultIds) throws Exception {
 		if(consultIds == null || consultIds.isEmpty()) throw new Exception("상담을 골라 주세요");
+		// 상담 하나당 로드맵 하나 - 여러 상담을 섞어서 만들지 않음 (화면도 하나만 고르게 바뀜)
+		if(consultIds.size() > 1) throw new Exception("상담은 하나만 고를 수 있어요");
 		
 		// 1. 고른 상담 확인 - 내 상담 + 같은 종류(수시/정시)만
 		List<Consult> consults = new ArrayList<>();
@@ -278,22 +283,25 @@ public class RoadmapServiceImpl implements RoadmapService {
 			}
 		}
 		
-		// 2-1. 마이페이지 목표 학교만 남김 - 상담에서 같이 이야기한 다른 학교는 뺌
-		//      목표를 아직 안 정했으면 상담 학교 그대로
+		// 2-1. [목표 학교 표시] 수정: 원래는 마이페이지 목표 학교만 남기고, 하나도 안 겹치면 오류로 막았음
+		//      → 상담 학교는 전부 넣고, 목표와 같은 학교 · 학과에 isGoal = true 표시 + 목록 맨 앞으로
+		//      (목표를 안 정했거나 하나도 안 겹쳐도 막지 않음, 목표 학교 안에서는 상담 순서 그대로)
 		List<Map<String, String>> goals = goalUnivs(memberId);
-		if(!goals.isEmpty()) {
-			List<Map<String, Object>> onlyGoal = new ArrayList<>();
-			for(Map<String, Object> t : targets) {
-				for(Map<String, String> g : goals) {
-					if(same(g.get("univ"), t.get("univ")) && same(g.get("major"), t.get("major"))) {
-						onlyGoal.add(t);
-						break;
-					}
+		List<Map<String, Object>> goalFirst = new ArrayList<>(); // 목표 학교
+		List<Map<String, Object>> others = new ArrayList<>();    // 나머지 상담 학교
+		for(Map<String, Object> t : targets) {
+			boolean isGoal = false;
+			for(Map<String, String> g : goals) {
+				if(same(g.get("univ"), t.get("univ")) && same(g.get("major"), t.get("major"))) {
+					isGoal = true;
+					break;
 				}
 			}
-			if(onlyGoal.isEmpty()) throw new Exception("고른 상담에 목표 학교가 없어요 · 마이페이지 › 목표에서 학교를 확인해 주세요");
-			targets = onlyGoal;
+			t.put("isGoal", isGoal);
+			(isGoal ? goalFirst : others).add(t);
 		}
+		targets = new ArrayList<>(goalFirst);
+		targets.addAll(others);
 		
 		// 3. 학교마다 목표 점수
 		if("SUSI".equals(type)) {
@@ -344,6 +352,8 @@ public class RoadmapServiceImpl implements RoadmapService {
 		}
 		
 		// 4. 기준 학교 - 목표 점수가 있는 첫 번째 학교, 없으면 -1
+		//    [목표 학교 표시] 목표 학교가 목록 맨 앞에 있어서, 목표 학교 중 점수 있는 곳이 먼저 기준이 됨
+		//    (목표 학교에 점수가 하나도 없으면 나머지 상담 학교 중 첫 번째)
 		String goalKey = "SUSI".equals(type) ? "naesin" : "pct";
 		int baseIdx = -1;
 		for(int i = 0; i < targets.size(); i++) {
@@ -470,11 +480,20 @@ public class RoadmapServiceImpl implements RoadmapService {
 		pyBody.put("focusTarget", focusTarget); // 이 기준으로 할 일을 씀
 		pyBody.put("summaries", summaries);
 		
-		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION",
-				gradeAiURL + "/consult/roadmap", pyBody);
-		if(py == null || py.get("error") != null || py.get("semesters") == null) {
-			throw new Exception("로드맵 생성 실패 " + (py == null ? "응답 없음" : py.get("error")));
+		// [입시 크레딧] 추가: 로드맵 금액 선차감 → 성공하면 확정, 실패하면 돌려줌
+		String creditKey = consultCreditService.reserve(memberId, ConsultCreditService.ROADMAP, String.valueOf(memberId));
+		Map<String, Object> py;
+		try {
+			py = aiLogService.post(memberId, "AI_ADMISSION",
+					gradeAiURL + "/consult/roadmap", pyBody);
+			if(py == null || py.get("error") != null || py.get("semesters") == null) {
+				throw new Exception("로드맵 생성 실패 " + (py == null ? "응답 없음" : py.get("error")));
+			}
+		} catch(Exception e) {
+			consultCreditService.refund(memberId, creditKey);
+			throw e;
 		}
+		consultCreditService.complete(memberId, creditKey);
 		return (List<Object>) py.get("semesters");
 	}
 	
@@ -598,13 +617,14 @@ public class RoadmapServiceImpl implements RoadmapService {
 		return f;
 	}
 	
-	// 가장 도전적인 판정의 학교 번호 (상향 > 소신 > 적정 > 안정), 같으면 앞 학교
+	// 가장 도전적인 판정의 학교 번호 (상향 > 적정 > 안정), 같으면 앞 학교
+	// [판정 3단계] 소신 삭제 - 예전 상담에 남은 "소신"은 상향과 같은 순위로 봄
 	private int hardestIdx(List<Map<String, Object>> targets) {
-		List<String> order = Arrays.asList("안정", "적정", "소신", "상향");
+		List<String> order = Arrays.asList("안정", "적정", "상향", "소신");
 		int idx = 0;
 		for(int i = 1; i < targets.size(); i++) {
-			if(order.indexOf(String.valueOf(targets.get(i).get("verdict")))
-					> order.indexOf(String.valueOf(targets.get(idx).get("verdict")))) {
+			if(Math.min(order.indexOf(String.valueOf(targets.get(i).get("verdict"))), 2)
+					> Math.min(order.indexOf(String.valueOf(targets.get(idx).get("verdict"))), 2)) {
 				idx = i;
 			}
 		}

@@ -75,6 +75,21 @@ public class GoalController {
 		}
 	}
 	
+	// [목표 별] 추가: 상담 판정 표의 별 버튼 - body {univ, major}
+	//   목표에 넣었으면 true, 뺐으면 false (화면은 이 값으로 별을 채우거나 비움)
+	@PostMapping("/mypage/goal/univ/toggle")
+	public ResponseEntity<Object> toggleUniv(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestBody java.util.Map<String, String> body) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(goalService.toggleUniv(memberId, body.get("univ"), body.get("major")));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(e.getMessage());
+		}
+	}
+	
 }
 
 // dto가 string이라 JSON 배열을 글자로 감싸서 보내야함 → 그래서 \" 가 붙음

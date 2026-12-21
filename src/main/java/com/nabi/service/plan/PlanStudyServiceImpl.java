@@ -10,12 +10,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +47,9 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 
 	@Autowired
 	private PythonClient pythonClient;
+
+	@Autowired
+	private PlanCreditService planCreditService;
 
 	@Autowired
 	private StudyRepository studyRepository;
@@ -110,6 +117,141 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 	}
 
 	private static final String ORIGIN_EXAMPLE = "EXAMPLE";
+
+	// ───────── 학습 세트: 개념 카드 + 예제 5문제 (크레딧 한 번) ─────────
+
+	// 세트 하나를 만드는 일. 개념 카드는 [학습 시작] 요청 안에서 만들고, 문제는 학생이 개념을 읽는 동안 뒤에서 만든다
+	private static class SetJob {
+		final CompletableFuture<Boolean> concept = new CompletableFuture<>();   // 값: 카드를 이번에 새로 만들었는지
+		final CompletableFuture<Void> problems = new CompletableFuture<>();
+	}
+
+	// 같은 제안의 세트를 동시에 두 번 만들지 않게 (두 번 누름, StrictMode). 키는 suggestId (한 제안은 할 일 하나)
+	private static final Map<Long, SetJob> SET_JOBS = new ConcurrentHashMap<>();
+
+	// 문제를 뒤에서 만드는 스레드. 로그인 정보를 넘겨서 AI 호출 기록에 회원이 남게 한다
+	private static final ExecutorService SET_EXEC = new DelegatingSecurityContextExecutorService(
+			Executors.newFixedThreadPool(4, r -> {
+				Thread t = new Thread(r, "plan-study-set");
+				t.setDaemon(true);
+				return t;
+			}));
+
+	private static class SetInfo {
+		Long suggestId;
+		boolean conceptMade;
+		boolean problemsMade;
+		boolean active;
+	}
+
+	// 트랜잭션 안에서 부른다
+	private SetInfo setInfo(Study study) {
+		SetInfo info = new SetInfo();
+		PlanSuggestion ps = freshSuggest(study);
+		info.suggestId = ps.getSuggestId();
+		info.conceptMade = ps.getConceptCreatedAt() != null;
+		info.problemsMade = !studyProblemRepository.findByStudy_StudyIdAndOriginOrderByProblemNo(study.getStudyId(), ORIGIN_EXAMPLE).isEmpty();
+		info.active = "ACTIVE".equals(study.getPlan().getStatus());
+		return info;
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public Map<String, Object> setState(Long memberId, Long studyId) throws Exception {
+		Study study = suggestStudyOf(memberId, studyId);
+		SetInfo info = setInfo(study);
+		boolean making = SET_JOBS.containsKey(info.suggestId);
+		boolean done = info.conceptMade && info.problemsMade;
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("made", info.conceptMade);                        // 개념 카드
+		out.put("problemsMade", info.problemsMade);
+		out.put("making", making);                                // 지금 만드는 중 (문제는 뒤에서 만든다)
+		out.put("canMake", info.active);
+		out.put("needCredit", !done && !making && info.active
+				&& planCreditService.needsSuggestCharge(memberId, info.suggestId, info.conceptMade));
+		out.put("planType", study.getPlan().getPlanType());
+		out.put("title", study.getTitle());
+		return out;
+	}
+
+	@Override
+	public boolean startSet(Long memberId, Long studyId) throws Exception {
+		SetJob job = beginSet(memberId, studyId, true);
+		if (job == null) return false;
+		try {
+			return job.concept.get(3, TimeUnit.MINUTES);
+		} catch (ExecutionException e) {
+			throw unwrap(e);
+		}
+	}
+
+	// 세트에서 없는 것을 만든다. 이미 다 있으면 null, 다른 요청이 만드는 중이면 그 일을 돌려준다
+	// allowCharge가 false면 새로 차감해야 할 때 만들지 않는다 (문제 화면은 차감하지 않고, 끝맺지 못한 세트만 이어 만든다)
+	private SetJob beginSet(Long memberId, Long studyId, boolean allowCharge) throws Exception {
+		TransactionTemplate tx = new TransactionTemplate(transactionManager);
+		SetInfo first = tx.execute(s -> setInfo(suggestStudyOf(memberId, studyId)));   // 본인 할 일인지도 여기서 본다
+		if (first.conceptMade && first.problemsMade) return null;
+		Long suggestId = first.suggestId;
+		SetJob mine = new SetJob();
+		SetJob running = SET_JOBS.putIfAbsent(suggestId, mine);
+		if (running != null) return running;
+
+		String key = null;
+		try {
+			SetInfo info = tx.execute(s -> setInfo(suggestStudy(studyId)));   // 차례를 얻는 사이 다른 요청이 끝냈을 수 있다
+			if (info.conceptMade && info.problemsMade) {
+				mine.concept.complete(false);
+				mine.problems.complete(null);
+				SET_JOBS.remove(suggestId, mine);
+				return mine;
+			}
+			// [끝난 플랜] 이미 만든 것은 볼 수 있지만, 끝난 플랜에서 AI로 새로 만들지는 않는다
+			if (!info.active) throw new IllegalArgumentException("끝난 플랜이라 새로 학습할 수 없어요");
+			if (!allowCharge && planCreditService.needsSuggestCharge(memberId, suggestId, info.conceptMade)) {
+				throw new IllegalStateException("학습 세트를 다시 시작해야 합니다: " + studyId);
+			}
+			key = planCreditService.reserveSuggest(memberId, suggestId, info.conceptMade);   // 모자라면 AI를 부르기 전에 402. 이미 냈으면 null
+			boolean created = planMakeService.prepareConcept(studyId);
+			mine.concept.complete(created);
+		} catch (Exception e) {
+			refundQuietly(memberId, key);
+			SET_JOBS.remove(suggestId, mine);
+			mine.concept.completeExceptionally(e);
+			mine.problems.completeExceptionally(e);
+			throw e;
+		}
+
+		// 문제는 뒤에서: 카드와 문제가 모두 저장되면 확정, 문제를 못 만들면 전액 돌려준다
+		final String k = key;
+		SET_EXEC.execute(() -> {
+			try {
+				prepareProblems(studyId);
+				if (k != null) tx.executeWithoutResult(s -> planCreditService.completeSuggest(memberId, k));
+				mine.problems.complete(null);
+			} catch (Exception e) {
+				System.out.println("[set] study " + studyId + " 문제 만들기 실패: " + e.getMessage());
+				refundQuietly(memberId, k);
+				mine.problems.completeExceptionally(e);
+			} finally {
+				SET_JOBS.remove(suggestId, mine);
+			}
+		});
+		return mine;
+	}
+
+	// 못 돌려줘도 차감이 남아 있어 다음에 시작할 때 이어 쓴다
+	private void refundQuietly(Long memberId, String key) {
+		if (key == null) return;
+		try {
+			planCreditService.refundSuggest(memberId, key);
+		} catch (Exception re) {
+			System.out.println("[set] 크레딧 환불 실패 " + key + ": " + re.getMessage());
+		}
+	}
+
+	private static Exception unwrap(ExecutionException e) {
+		return e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+	}
 	// 같은 할 일의 문제를 동시에 두 번 만들지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침)
 	private static final Map<Long, CompletableFuture<Void>> GENERATING = new ConcurrentHashMap<>();
 
@@ -117,7 +259,6 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 	public boolean prepareProblems(Long studyId) throws Exception {
 		long t0 = System.currentTimeMillis();
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
-		planMakeService.prepareConcept(studyId);                  // 개념 카드가 없으면 먼저 만든다(문제 설계가 카드에 있다)
 		// 1) 준비: 저장된 문제가 있으면 할 일 없음
 		Map<String, Object> body = tx.execute(s -> {
 			try {
@@ -125,6 +266,8 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 				if (!studyProblemRepository.findByStudy_StudyIdAndOriginOrderByProblemNo(studyId, ORIGIN_EXAMPLE).isEmpty()) return null;
 				// [끝난 플랜] 이미 만든 문제는 다시 풀 수 있지만, 끝난 플랜에서 AI로 새로 만들지는 않는다
 				if (!"ACTIVE".equals(study.getPlan().getStatus())) throw new IllegalArgumentException("끝난 플랜이라 새로 학습할 수 없어요");
+				// 문제 설계가 개념 카드에 있어서 카드가 먼저다 (세트는 beginSet이 카드부터 만든다)
+				if (freshSuggest(study).getConceptCreatedAt() == null) throw new IllegalStateException("개념 카드가 아직 없습니다: " + studyId);
 				return problemsBody(study);
 			} catch (RuntimeException e) {
 				throw e;
@@ -160,8 +303,17 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 	public Map<String, Object> getProblems(Long memberId, Long studyId) throws Exception {
 		long t0 = System.currentTimeMillis();
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
-		tx.execute(s -> suggestStudyOf(memberId, studyId));        // 본인 할 일인지 먼저 확인
-		boolean created = prepareProblems(studyId);               // 없으면 만들고, 있으면 그냥 지나간다
+		// 문제는 [학습 시작] 뒤 뒤에서 만든다. 아직 만드는 중이면 끝날 때까지 기다리고,
+		// 서버가 멈춰 끝맺지 못한 세트면 새로 차감하지 않고 이어 만든다 (본인 할 일인지는 beginSet이 본다)
+		SetJob job = beginSet(memberId, studyId, false);
+		boolean created = job != null;
+		if (job != null) {
+			try {
+				job.problems.get(5, TimeUnit.MINUTES);
+			} catch (ExecutionException e) {
+				throw unwrap(e);
+			}
+		}
 		// 화면용: 정답·해설·힌트는 빼고 보낸다(채점 전이라서)
 		Map<String, Object> out = tx.execute(s -> {
 			Study study = suggestStudyOf(memberId, studyId);

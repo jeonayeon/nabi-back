@@ -18,12 +18,34 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.service.consult.ConsultChatService;
+import com.nabi.service.consult.ConsultCreditService;
 
 @RestController
 public class ConsultChatController {
 	
 	@Autowired
 	private ConsultChatService consultChatService;
+	@Autowired
+	private ConsultCreditService consultCreditService; // [입시 크레딧] 추가
+	
+	// [입시 크레딧] 추가: 크레딧 부족 · 사용 불가 응답 - 크레딧 서비스의 상태 번호 그대로 + {status, error, message}
+	//   (다른 크레딧 기능과 같은 모양 · 부족은 409. "만드는 중" 409는 body가 없어서 프론트가 message 유무로 구분)
+	static ResponseEntity<Map<String, Object>> creditError(ConsultCreditService.CreditException e) {
+		return ResponseEntity.status(e.getStatus()).body(ConsultCreditService.errorBody(e));
+	}
+	
+	// [입시 크레딧] 추가: 화면 안내용 - 기능별 크레딧 금액 + 남은 크레딧
+	//   {start, chat, chatTable, summary, roadmap, remaining}
+	@GetMapping("/consult/credit-policy")
+	public ResponseEntity<Map<String, Object>> creditPolicy(
+			@AuthenticationPrincipal PrincipalDetails principal) {
+		try {
+			return ResponseEntity.ok(consultCreditService.policy(principal.getMember().getMemberId()));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().build();
+		}
+	}
 	
 	// 지금 첫 답변을 만들고 있는 상담 번호들 - 같은 상담 동시 요청 막기 (돈 두 번 방지)
 	private final Set<Long> making = ConcurrentHashMap.newKeySet();
@@ -43,6 +65,9 @@ public class ConsultChatController {
 		try {
 			Long memberId = principal.getMember().getMemberId();
 			return ResponseEntity.ok(consultChatService.makeReport(memberId, consultId));
+		} catch(ConsultCreditService.CreditException e) {
+			// [입시 크레딧] 크레딧 부족(409) · 사용 불가(403) → {status, error, message}
+			return creditError(e);
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().build();
@@ -89,6 +114,9 @@ public class ConsultChatController {
 			Long memberId = principal.getMember().getMemberId();
 			String question = body.get("question") == null ? "" : body.get("question").toString();
 			return ResponseEntity.ok(consultChatService.sendChat(memberId, consultId, question));
+		} catch(ConsultCreditService.CreditException e) {
+			// [입시 크레딧] 크레딧 부족(409) · 사용 불가(403) → {status, error, message}
+			return creditError(e);
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().build();
@@ -106,6 +134,9 @@ public class ConsultChatController {
 		try {
 			Long memberId = principal.getMember().getMemberId();
 			return ResponseEntity.ok(consultChatService.endConsult(memberId, consultId));
+		} catch(ConsultCreditService.CreditException e) {
+			// [입시 크레딧] 크레딧 부족(409) · 사용 불가(403) → {status, error, message}
+			return creditError(e);
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().build();

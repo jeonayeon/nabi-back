@@ -72,19 +72,55 @@ public class PlanCreditServiceImpl implements PlanCreditService {
 
 	@Override
 	@Transactional
-	public String reserveSuggest(Long memberId, Long suggestId) {
+	public String reserveSuggest(Long memberId, Long suggestId, boolean conceptMade) {
 		int remaining = balance(memberId);                        // 여기서 회원 행을 잠근다
-		// 환불한 키는 다시 쓸 수 없어서 시도마다 번호를 올린다
+		Scan sc = scan(memberId, suggestId, conceptMade);
+		if (sc.paid) return null;                                 // 이미 냈다: 없는 것만 만든다
+		if (sc.pendingKey != null) return sc.pendingKey;          // 끝맺지 못한 차감을 이어 쓴다
+		int required = cost(SUGGEST_STUDY);
+		if (remaining < required) throw new PlanCreditException(required, remaining);
+		creditUsageService.reserveInTransaction(memberId, SUGGEST_STUDY, 1, sc.nextKey);
+		return sc.nextKey;
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public boolean needsSuggestCharge(Long memberId, Long suggestId, boolean conceptMade) {
+		Scan sc = scan(memberId, suggestId, conceptMade);
+		return !sc.paid && sc.pendingKey == null;
+	}
+
+	// 제안 하나의 차감 기록을 시도 번호 순서로 본다. 환불한 키는 다시 쓸 수 없어서 시도마다 번호를 올린다
+	//  - 확정(COMPLETE)이 있으면 낸 것
+	//  - 차감(USE)만 있으면 서버가 멈춰 끝맺지 못한 것 → 그 키를 이어 쓴다
+	//  - 기록이 하나도 없는데 개념 카드가 있으면 크레딧을 받기 전에 만든 카드 → 낸 것으로 본다
+	private Scan scan(Long memberId, Long suggestId, boolean conceptMade) {
+		Scan sc = new Scan();
+		boolean anyUse = false;
 		for (int n = 1;; n++) {
 			String key = "PLAN_SUGGEST:" + suggestId + ":" + n;
 			String tail = ":" + memberId + ":" + key;
+			if (!creditHistoryRepository.existsByEventKey("USE" + tail)
+					&& !creditHistoryRepository.existsByEventKey("REFUND" + tail)) {
+				sc.nextKey = key;
+				sc.paid = !anyUse && conceptMade;
+				return sc;
+			}
+			anyUse = true;
 			if (creditHistoryRepository.existsByEventKey("REFUND" + tail)) continue;
-			if (creditHistoryRepository.existsByEventKey("USE" + tail)) return key;   // 이미 낸 차감을 이어 쓴다
-			int required = cost(SUGGEST_STUDY);
-			if (remaining < required) throw new PlanCreditException(required, remaining);
-			creditUsageService.reserveInTransaction(memberId, SUGGEST_STUDY, 1, key);
-			return key;
+			if (creditHistoryRepository.existsByEventKey("COMPLETE" + tail)) {
+				sc.paid = true;
+				return sc;
+			}
+			sc.pendingKey = key;
+			return sc;
 		}
+	}
+
+	private static class Scan {
+		boolean paid;
+		String pendingKey;
+		String nextKey;
 	}
 
 	@Override

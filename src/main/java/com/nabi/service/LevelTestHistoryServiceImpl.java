@@ -1,6 +1,11 @@
 
 package com.nabi.service;
 
+import com.nabi.dto.leveltest.LevelTestSubjectHistoryDto;
+import com.nabi.dto.leveltest.LevelTestSubjectHistoryDto.Entry;
+import com.nabi.util.LevelTestSubjectCode;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -750,5 +755,78 @@ public class LevelTestHistoryServiceImpl
                     e
             );
         }
+    }
+
+    @Override
+    public LevelTestSubjectHistoryDto getSubjectHistory(Long memberId, String subject, int page) {
+        if (memberId == null || memberId <= 0) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        if (!List.of("KOR", "ENG", "MATH").contains(subject) || page < 0 || page > Integer.MAX_VALUE / 6) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "과목 또는 페이지가 올바르지 않습니다.");
+        }
+
+        Page<LevelTestSession> sessions = sessionRepository.findSubjectHistory(
+                memberId, subject, PageRequest.of(page, 6));
+        List<Entry> entries = sessions.stream()
+                .map(session -> subjectEntry(session, subject))
+                .collect(Collectors.toList());
+
+        LevelTestSubjectHistoryDto.LevelTestSubjectHistoryDtoBuilder result =
+                LevelTestSubjectHistoryDto.builder()
+                        .subjectCode(subject)
+                        .totalCount(sessions.getTotalElements())
+                        .hasMore(sessions.hasNext())
+                        .entries(entries);
+
+        if (page == 0 && entries.size() > 0 && entries.get(0).getScoreRate() != null) {
+            LevelTestSession latest = sessions.getContent().get(0);
+            String goal = readScopeData(latest).path("goal").asText(null);
+            String scope = entries.get(0).getScope();
+            if (goal != null && scope != null) {
+                sessionRepository.findPreviousSubjectTest(memberId, subject,
+                        latest.getSessionId(), latest.getGradeLevel(), goal, scope)
+                        .ifPresent(previous -> result
+                                .previousRate(subjectRate(previous, subject))
+                                .previousStartedAt(previous.getStartedAt()));
+            }
+        }
+        return result.build();
+    }
+
+    // 과목 점수가 누락된 경우 종합 정답률로 대체하지 않는다.
+    private BigDecimal subjectRate(LevelTestSession session, String subject) {
+        ScoreSummary score = readJson(session.getScore(), new TypeReference<ScoreSummary>() {});
+        if (score == null || score.getSubjectScores() == null) return null;
+        for (SubjectScore item : score.getSubjectScores()) {
+            if (subject.equals(LevelTestSubjectCode.toApi(item.getSubjectCode()))) {
+                return item.getScoreRate();
+            }
+        }
+        return null;
+    }
+
+    private Entry subjectEntry(LevelTestSession session, String subject) {
+        String level = null;
+        if ("COMPLETED".equals(session.getStatus()) && session.getAnalysis() != null
+                && !session.getAnalysis().isBlank()) {
+            AnalysisResult analysis = readJson(session.getAnalysis(), new TypeReference<AnalysisResult>() {});
+            if (analysis != null && analysis.getSubjectAnalyses() != null) {
+                level = analysis.getSubjectAnalyses().stream()
+                        .filter(item -> subject.equals(LevelTestSubjectCode.toApi(item.getSubjectCode())))
+                        .map(item -> item.getLevel())
+                        .filter(Objects::nonNull)
+                        .findFirst().orElse(null);
+            }
+        }
+        return Entry.builder()
+                .sessionId(session.getSessionId())
+                .startedAt(session.getStartedAt())
+                .gradeName(resolveGradeName(session.getGradeLevel()))
+                .scope(readScopes(readScopeData(session)).get(subject))
+                .status(session.getStatus())
+                .scoreRate(subjectRate(session, subject))
+                .level(level)
+                .build();
     }
 }
