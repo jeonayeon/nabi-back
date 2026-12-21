@@ -26,6 +26,9 @@ public interface JokboRepository extends JpaRepository<Jokbo, Long> {
 
 	List<Jokbo> findTop3ByStatusOrderByCreatedAtDesc(String status);
 
+	// 대시보드 처리 대기 건수
+	long countByStatus(String status);
+
 	Long countByMember_MemberId(Long memberId);
 	Long countByMember_MemberIdAndCreatedAtAfter(Long memberId, LocalDateTime since);
 

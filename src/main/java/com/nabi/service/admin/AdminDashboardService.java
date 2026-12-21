@@ -37,4 +37,7 @@ public interface AdminDashboardService {
 	
 	// 8. 대기 합격 인증
 	List<AdmissionResultDto> admissionResultPending() throws Exception;
+
+	// 9. 처리 대기 건수 — 대시보드 탭 뱃지용
+	Map<String, Long> pendingCounts() throws Exception;
 }

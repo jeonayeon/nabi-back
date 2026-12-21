@@ -160,4 +160,16 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 		return admissionResult.stream().map(AdmissionResult::toDto).collect(Collectors.toList());
 	}
 
+	// 9. 처리 대기 건수 — 대시보드 탭 뱃지용
+	@Override
+	public Map<String, Long> pendingCounts() throws Exception {
+		Map<String, Long> counts = new HashMap<>();
+		counts.put("inquiry", inquiryRepository.countByStatus("WAIT"));
+		counts.put("jokbo", jokboRepository.countByStatus("PENDING"));
+		counts.put("problem", questionRepository.countByReviewStatus("PENDING"));
+		counts.put("cert", admissionResultRepository.countByVerificationStatus("PENDING"));
+		counts.put("aiError", aiCallLogRepository.countByStatus("ERROR"));
+		return counts;
+	}
+
 }

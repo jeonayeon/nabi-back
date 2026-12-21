@@ -157,4 +157,16 @@ public class AdminDashboardController {
 		}
 	}
 
+	// 9. 처리 대기 건수 — 대시보드 탭 뱃지용
+	@GetMapping("/admin/dashboard/pendingCounts")
+	public ResponseEntity<Map<String, Long>> pendingCounts() {
+		
+		try {
+			return ResponseEntity.ok(adminDashboardService.pendingCounts());
+		} catch (Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(null);
+		}
+	}
+
 }
