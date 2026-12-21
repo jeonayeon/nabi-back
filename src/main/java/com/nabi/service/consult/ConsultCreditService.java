@@ -30,7 +30,8 @@ import com.nabi.service.credit.CreditUsageService;
 @Service
 public class ConsultCreditService {
 
-	public static final String START = "AI_CONSULT_START";            // 상담 시작 (첫 답변)
+	// [상담 시작 코드] 수정: AI_CONSULT_START → 원래 있던 AI_ADMISSION (AI 입시 컨설팅) - 기록 · 차감을 같은 코드로
+	public static final String START = "AI_ADMISSION";                // 상담 시작 (첫 답변)
 	public static final String CHAT = "AI_CONSULT_CHAT";              // 대화 기본 - 질문마다 늘 냄
 	public static final String CHAT_TABLE = "AI_CONSULT_CHAT_TABLE";  // [대화 기본+추가] 수정: 표 추가분 - 표가 나왔을 때만 (검색 비용)
 	public static final String SUMMARY = "AI_CONSULT_SUMMARY";        // 상담 끝내기 (요약)
