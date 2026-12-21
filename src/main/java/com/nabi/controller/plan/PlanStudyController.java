@@ -29,21 +29,37 @@ public class PlanStudyController {
 	@Autowired
 	private PlanMakeService planMakeService;
 
-	//개념 카드가 아직 없으면 409: 화면이 개념 화면으로 보낸다 (크레딧은 개념 화면에서 확인받고 쓴다)
-	//ai제안 예제 5문제: 처음엔 AI로 만들어 저장(약 25초), 다음부터는 저장본. 정답·해설·힌트는 빼고 보낸다
+	//ai제안 예제 5문제: 개념 화면의 [학습 시작] 뒤에 뒤에서 만든 것. 아직 만드는 중이면 기다린다. 정답·해설·힌트는 빼고 보낸다
+	//409 {"error":"CONCEPT_FIRST"}: 아직 시작 안 함 → 화면이 개념 화면으로 보낸다
+	//409 {"error":"PROBLEMS_FAILED"}: 문제를 못 만들어 크레딧을 돌려줬다 → 화면이 다시 시작하게 안내한다
 	@PostMapping("/plan/study/problems")
 	public ResponseEntity<Map<String, Object>> getProblems(@AuthenticationPrincipal PrincipalDetails principalDetails,
 			@RequestParam("studyId") Long studyId) {
 		try {
 			Long memberId = principalDetails.getMember().getMemberId();
-			if (!Boolean.TRUE.equals(planMakeService.conceptState(memberId, studyId).get("made"))) {
-				return ResponseEntity.status(HttpStatus.CONFLICT).body(null);
-			}
+			ResponseEntity<Map<String, Object>> notReady = notReady(memberId, studyId);
+			if (notReady != null) return notReady;
 			return ResponseEntity.ok(planStudyService.getProblems(memberId, studyId));
 		} catch (Exception e) {
 			e.printStackTrace();
+			try {                                                 // 기다리던 문제 만들기가 실패했으면 409로 알린다
+				ResponseEntity<Map<String, Object>> notReady = notReady(principalDetails.getMember().getMemberId(), studyId);
+				if (notReady != null) return notReady;
+			} catch (Exception ignore) {
+			}
 			return ResponseEntity.badRequest().body(null);
 		}
+	}
+
+	private ResponseEntity<Map<String, Object>> notReady(Long memberId, Long studyId) throws Exception {
+		Map<String, Object> st = planStudyService.setState(memberId, studyId);
+		if (!Boolean.TRUE.equals(st.get("made"))) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "CONCEPT_FIRST"));
+		}
+		if (!Boolean.TRUE.equals(st.get("problemsMade")) && Boolean.TRUE.equals(st.get("needCredit"))) {
+			return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "PROBLEMS_FAILED"));
+		}
+		return null;
 	}
 
 	//예제 제출·채점 (body: {"answers":[{"studyProblemId":1,"choice":0}], "elapsedSec":300}) choice null = 모르겠어요

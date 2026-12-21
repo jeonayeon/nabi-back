@@ -142,31 +142,19 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	public Map<String, Object> makeConcept(Long memberId, Long studyId) throws Exception {
 		long t0 = System.currentTimeMillis();
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
-		tx.execute(s -> suggestStudyOf(memberId, studyId));        // 본인 할 일인지 먼저 확인
-		boolean created = ensureConcept(studyId);                 // 처음 열 때만 AI로 만든다
+		// 카드는 PlanStudyService.startSet이 크레딧을 받고 만든다. 여기서는 저장된 카드만 보여 준다
 		Map<String, Object> out = tx.execute(s -> {
 			try {
-				return conceptView(suggestStudyOf(memberId, studyId), created);
+				Study study = suggestStudyOf(memberId, studyId);
+				if (freshSuggest(study).getConceptCreatedAt() == null) throw new IllegalStateException("개념 카드가 아직 없습니다: " + studyId);
+				return conceptView(study, false);
 			} catch (RuntimeException e) {
 				throw e;
 			} catch (Exception e) {
 				throw new IllegalStateException(e);
 			}
 		});
-		System.out.println("[concept] study " + studyId + (created ? " 생성" : " 저장본") + " 전체 "
-				+ (System.currentTimeMillis() - t0) + "ms");
-		return out;
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public Map<String, Object> conceptState(Long memberId, Long studyId) throws Exception {
-		Study study = suggestStudyOf(memberId, studyId);
-		Map<String, Object> out = new LinkedHashMap<>();
-		out.put("made", study.getSourceSuggest().getConceptCreatedAt() != null);
-		out.put("canMake", "ACTIVE".equals(study.getPlan().getStatus()));
-		out.put("planType", study.getPlan().getPlanType());
-		out.put("title", study.getTitle());
+		System.out.println("[concept] study " + studyId + " 저장본 " + (System.currentTimeMillis() - t0) + "ms");
 		return out;
 	}
 
@@ -203,11 +191,11 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		return ensureConcept(studyId);
 	}
 
-	// 같은 제안의 개념 카드를 동시에 두 번 만들지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침). 키는 suggestId:
-	// 한 제안이 여러 날의 할 일로 나뉘어도 카드와 크레딧은 한 번이다
+	// 같은 제안의 개념 카드를 동시에 두 번 만들지 않게 (화면이 두 번 부르는 경우: StrictMode, 새로고침). 키는 suggestId
 	private static final Map<Long, CompletableFuture<Void>> CONCEPT_GENERATING = new ConcurrentHashMap<>();
 
 	// 개념 카드가 없으면 AI로 만들어 plan_suggestion.concept에 저장한다. 새로 만들었으면 true
+	// 크레딧은 부르는 쪽(PlanStudyServiceImpl.startSet)이 세트로 받는다. 여기서는 받지 않는다
 	// 트랜잭션 밖에서 부른다: AI 호출(약 10초) 동안 DB 연결을 잡지 않고, 저장은 짧게 바로 커밋해 기다리던 요청이 읽게 한다
 	private boolean ensureConcept(Long studyId) throws Exception {
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -237,12 +225,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 			body.put("hasPassage", !"MATH".equals(code));
 			body.put("_suggestId", ps.getSuggestId());
-			body.put("_memberId", m.getMemberId());
 			return body;
 		});
 		if (py == null) return false;
 		Long suggestId = (Long) py.remove("_suggestId");
-		Long memberId = (Long) py.remove("_memberId");
 		CompletableFuture<Void> mine = new CompletableFuture<>();
 		CompletableFuture<Void> running = CONCEPT_GENERATING.putIfAbsent(suggestId, mine);
 		if (running != null) {                                    // 다른 요청이 만드는 중: 끝날 때까지 기다린다
@@ -253,45 +239,32 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 			return false;
 		}
-		String creditKey = null;
 		try {
-			// 차례를 얻기 직전에 다른 요청이 만들었으면 크레딧을 쓰지 않는다
+			// 차례를 얻기 직전에 다른 요청이 만들었으면 다시 만들지 않는다
 			boolean made = Boolean.TRUE.equals(tx.execute(s -> freshSuggest(suggestStudy(studyId)).getConceptCreatedAt() != null));
 			if (made) {
 				mine.complete(null);
 				return false;
 			}
-			creditKey = planCreditService.reserveSuggest(memberId, suggestId);   // 모자라면 AI를 부르기 전에 막힌다
-			final String key = creditKey;
 			long t1 = System.currentTimeMillis();
 			Object sources = py.remove("_sources");
 			Map<String, Object> res = pythonClient.post(PlanAiFeature.STUDY, "/concept", py);
 			Map<String, Object> cardMap = (Map<String, Object>) res.get("concept");
 			if (sources != null) cardMap.put("sources", sources);    // 유사 문제: 틀린 문제 (화면과 문제 만들기가 쓴다)
 			String card = json(cardMap);
-			tx.executeWithoutResult(s -> {
+			boolean saved = Boolean.TRUE.equals(tx.execute(s -> {
 				PlanSuggestion ps = freshSuggest(suggestStudy(studyId));
-				if (ps.getConceptCreatedAt() != null) {            // 그사이 다른 곳에서 저장했으면 덮어쓰지 않고 크레딧을 돌려준다
-					planCreditService.refundSuggest(memberId, key);
-					return;
-				}
+				if (ps.getConceptCreatedAt() != null) return false;   // 그사이 다른 곳에서 저장했으면 덮어쓰지 않는다
 				ps.setConcept(card);
 				ps.setConceptCreatedAt(java.time.LocalDateTime.now());
 				planSuggestionRepository.save(ps);
-				planCreditService.completeSuggest(memberId, key);  // 카드 저장과 함께 확정
-			});
+				return true;
+			}));
 			System.out.println("[concept] study " + studyId + " 생성 python " + (System.currentTimeMillis() - t1)
 					+ "ms, usage " + res.get("usage"));
 			mine.complete(null);
-			return true;
+			return saved;
 		} catch (Exception e) {
-			if (creditKey != null) {
-				try {
-					planCreditService.refundSuggest(memberId, creditKey);
-				} catch (Exception re) {                          // 못 돌려줘도 차감이 남아 있어 다음에 열 때 이어 쓴다
-					System.out.println("[concept] 크레딧 환불 실패 " + creditKey + ": " + re.getMessage());
-				}
-			}
 			mine.completeExceptionally(e);
 			throw e;
 		} finally {

@@ -1,5 +1,7 @@
 package com.nabi.repository;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import java.util.List;
 import javax.persistence.LockModeType;
 
@@ -80,4 +82,27 @@ public interface LevelTestSessionRepository
 	        Long memberId,
 	        String status
 	);
+
+    // 제출한 시험만 집계하고 복수 과목 시험은 해당하는 각 과목에 포함한다.
+    String SUBJECT_FILTER = " FROM level_test_session s WHERE s.member_id = :memberId "
+            + "AND s.status IN ('SUBMITTED', 'ANALYZING', 'COMPLETED') "
+            + "AND JSON_CONTAINS(s.subjects_json, JSON_QUOTE(:subject)) = 1 ";
+    String RECENT_FIRST = " ORDER BY s.started_at DESC, s.session_id DESC";
+
+    @Query(value = "SELECT s.*" + SUBJECT_FILTER + RECENT_FIRST,
+           countQuery = "SELECT COUNT(*)" + SUBJECT_FILTER, nativeQuery = true)
+    Page<LevelTestSession> findSubjectHistory(
+            @Param("memberId") Long memberId, @Param("subject") String subject,
+            Pageable pageable);
+
+    // 비교 대상이 첫 페이지보다 오래된 경우에도 동일 학년·목표·해당 과목 범위로 찾는다.
+    @Query(value = "SELECT s.*" + SUBJECT_FILTER
+            + "AND s.session_id <> :latestId AND s.grade_level = :grade "
+            + "AND JSON_UNQUOTE(JSON_EXTRACT(s.scope_json, '$.goal')) = :goal "
+            + "AND JSON_UNQUOTE(JSON_EXTRACT(s.scope_json, CONCAT('$.scopes.', :subject))) = :scope "
+            + RECENT_FIRST + " LIMIT 1", nativeQuery = true)
+    Optional<LevelTestSession> findPreviousSubjectTest(
+            @Param("memberId") Long memberId, @Param("subject") String subject,
+            @Param("latestId") Long latestId, @Param("grade") Integer grade,
+            @Param("goal") String goal, @Param("scope") String scope);
 }
