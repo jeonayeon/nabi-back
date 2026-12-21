@@ -3,7 +3,10 @@ package com.nabi.service.auth;
 import java.io.File;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +41,18 @@ import com.nabi.repository.fcm.FCMRepository;
 
 @Service
 public class MemberServiceImpl implements MemberService {
+
+	// 알림 카테고리 → 설정 그룹 매핑 (프론트의 CATEGORY_GROUP과 동일하게 맞춰야 함)
+	// 알림 설정은 그룹 단위(study/payment/inquiry/notice)로 저장되므로 매핑 필요
+	private static final Map<String, String> CATEGORY_TO_GROUP = Map.of(
+			"PLAN", "study", "AI", "study", "JOKBO", "study", "CONSULT", "study",
+			"PAYMENT", "payment",
+			"REPORT", "inquiry", "CERT", "inquiry",
+			"NOTICE", "notice", "SYSTEM", "notice"
+	);
+
+	// JSON 문자열 ↔ Map 변환용 (Member.notificationSettings 가 JSON 문자열로 저장됨)
+	private final ObjectMapper objectMapper = new ObjectMapper();
 
 	@Autowired
 	private MemberRepository memberRepository;
@@ -278,11 +293,25 @@ public class MemberServiceImpl implements MemberService {
 	//   3) 알림 발송 및 DB 저장 (각자 컨트롤러 + 서비스)
 	@Override
 	public void firebaseSendMessage(NotificationDto notificationDto) throws Exception {
-		
+
 		Member member = memberRepository.findById(notificationDto.getMemberId()).orElseThrow(()->new Exception("알림 수신자 오류"));
 		String fcmToken = member.getFcmToken();
 		if (fcmToken == null || fcmToken.isEmpty()) throw new Exception("fcmToken 없음");
-		
+
+		// ── 알림 설정 체크 ──
+		// 사용자가 끈 그룹의 알림이면 푸시도 보내지 않고 DB에도 저장하지 않음 (= 완전 차단)
+		// settings가 null이거나 파싱 실패하면 기본값(ON)으로 간주하고 통과
+		if (member.getNotificationSettings() != null) {
+			try {
+				@SuppressWarnings("unchecked")
+				Map<String, Boolean> settings = objectMapper.readValue(member.getNotificationSettings(), Map.class);
+				String group = CATEGORY_TO_GROUP.get(notificationDto.getCategory());
+				if (group != null && Boolean.FALSE.equals(settings.get(group))) return;
+			} catch (Exception e) {
+				// JSON 파싱 실패시 그냥 통과 (안전하게 알림을 보내는 쪽으로)
+			}
+		}
+
 		Notification notification = notificationDto.toEntity();
 		notificationRepository.save(notification);
 		
@@ -318,8 +347,29 @@ public class MemberServiceImpl implements MemberService {
 	//   5) 미확인 알림 갯수
 	@Override
 	public Integer fcmNoticeCount(Long memberId) throws Exception {
-		
+
 		return notificationRepository.countByMemberMemberIdAndIsReadFalse(memberId);
+	}
+
+	//   6) 알림 모두 읽음 처리
+	//      안 읽은 알림 전체를 가져와서 isRead = true로 세팅 후 saveAll
+	@Override
+	public void fcmNoticeAllConfirm(Long memberId) throws Exception {
+
+		List<Notification> unread = notificationRepository.findByMemberMemberIdAndIsReadFalseOrderByCreatedAtDesc(memberId);
+		unread.forEach(n -> n.setIsRead(true));
+		notificationRepository.saveAll(unread);
+	}
+
+	//   7) 알림 설정 저장
+	//      프론트에서 {study:true, payment:false, ...} 형태로 넘어옴
+	//      Member.notificationSettings 컬럼(JSON) 에 문자열로 저장
+	@Override
+	public void updateNotificationSettings(Long memberId, Map<String, Boolean> settings) throws Exception {
+
+		Member member = memberRepository.findById(memberId).orElseThrow(() -> new Exception("회원 없음"));
+		member.setNotificationSettings(objectMapper.writeValueAsString(settings));
+		memberRepository.save(member);
 	}
 
 	
