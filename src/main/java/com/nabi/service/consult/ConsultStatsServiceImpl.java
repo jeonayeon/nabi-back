@@ -31,10 +31,19 @@ import com.nabi.entity.AdmissionResult;
 import com.nabi.entity.Goal;
 import com.nabi.entity.Member;
 import com.nabi.entity.SchoolScore;
+import com.nabi.entity.MockScoreArea;
+import com.nabi.entity.RecordItem;
+import com.nabi.entity.RecordKeyword;
+import com.nabi.entity.SchoolScoreSubject;
 import com.nabi.repository.AdmissionResultRepository;
 import com.nabi.repository.GoalRepository;
 import com.nabi.repository.MemberRepository;
+import com.nabi.repository.MockScoreAreaRepository;
+import com.nabi.repository.RecordItemRepository;
+import com.nabi.repository.RecordKeywordRepository;
 import com.nabi.repository.SchoolScoreRepository;
+import com.nabi.repository.SchoolScoreSubjectRepository;
+import com.nabi.service.aiLog.AiLogService;
 import com.nabi.service.auth.MemberService;
 
 @Service
@@ -53,7 +62,20 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 	private String dupload;
 	@Autowired
 	private MemberService memberService;
-	
+	// [통계 상세] 추가: 합격자 과목 성적 · 모의고사 영역 · 학생부 비교 + AI 해석
+	@Autowired
+	private SchoolScoreSubjectRepository schoolScoreSubjectRepository;
+	@Autowired
+	private MockScoreAreaRepository mockScoreAreaRepository;
+	@Autowired
+	private RecordItemRepository recordItemRepository;
+	@Autowired
+	private RecordKeywordRepository recordKeywordRepository; // [통계 상세] 추가: 학생부 키워드
+	@Autowired
+	private AiLogService aiLogService;
+	@Value("${gradeAiURL}")
+	private String gradeAiURL;
+
 	// 합격 결과 등록 - result[i] files[i]가 짝
 	@Override
 	public List<Long> regResult(Long memberId, List<AdmissionResultDto> results,
@@ -389,6 +411,379 @@ public class ConsultStatsServiceImpl implements ConsultStatsService {
 		}
 		map.put("points", points);
 		return map;
+	}
+
+	// ========================================
+	// [통계 상세] 추가: 고른 학과 · 전형 합격자와 나 비교 (전체 평균 하나 대신)
+	//   수시: 과목군별 내신(학점 가중 평균) · 합격자가 많이 들은 선택과목 · 학생부 영역별 항목 수
+	//   정시: 모의고사 영역별 평균 등급 · 탐구 선택과목 (학생부는 정시에서 거의 안 봐서 뺌)
+	// ========================================
+	private static final String[] SUSI_GROUPS = {"국어", "영어", "수학", "사회", "과학"};
+	private static final String[] JEONGSI_GROUPS = {"국어", "수학", "영어", "탐구"};
+	private static final String[] RECORD_AREAS = {"자율·자치활동", "동아리활동", "진로활동", "세특"};
+	private static final int ELECTIVE_MIN_RATE = 20; // 합격자 20% 이상이 들은 과목만
+	private static final int ELECTIVE_MAX = 8;
+
+	@Override
+	public Map<String, Object> statsDetail(Long memberId, String period, String univName,
+			String majorName, String admType) throws Exception {
+		boolean jeongsi = "JEONGSI".equals(period);
+		List<AdmissionResult> base = baseList(jeongsi ? "JEONGSI" : "SUSI", jeongsi);
+
+		// 1. 이 학과 · 전형 합격자 회원 번호 (전형이 비어 있으면 학과 전체)
+		Set<Long> passIds = passIdsOf(base, univName, majorName, admType);
+		boolean enough = passIds.size() >= MIN_SAMPLE;
+
+		Map<String, Object> map = new HashMap<>();
+		map.put("period", jeongsi ? "JEONGSI" : "SUSI");
+		map.put("univName", univName);
+		map.put("majorName", majorName);
+		map.put("admType", admType);
+		map.put("total", passIds.size());
+		map.put("minSample", MIN_SAMPLE);
+		map.put("enough", enough);
+
+		List<Long> meIds = Collections.singletonList(memberId);
+		if(jeongsi) {
+			List<MockScoreArea> mine = mockScoreAreaRepository.findByMember_MemberIdIn(meIds);
+			List<MockScoreArea> pass = enough ? mockScoreAreaRepository.findByMember_MemberIdIn(passIds) : new ArrayList<>();
+			map.put("groups", groupRows(JEONGSI_GROUPS, enough ? mockGroups(pass) : null, mockGroups(mine).get(memberId)));
+			map.put("electives", enough ? electiveRows(mockElectives(pass), passIds.size(), mockElectives(mine).keySet()) : new ArrayList<>());
+			return map;
+		}
+
+		List<SchoolScoreSubject> mine = schoolScoreSubjectRepository.findByMember_MemberIdIn(meIds);
+		List<SchoolScoreSubject> pass = enough ? schoolScoreSubjectRepository.findByMember_MemberIdIn(passIds) : new ArrayList<>();
+		map.put("groups", groupRows(SUSI_GROUPS, enough ? naesinGroups(pass) : null, naesinGroups(mine).get(memberId)));
+		map.put("electives", enough ? electiveRows(naesinElectives(pass), passIds.size(), naesinElectives(mine).keySet()) : new ArrayList<>());
+
+		// 학생부 - 학생부를 올린 합격자만 평균에 넣음 (안 올린 사람을 0개로 세면 평균이 낮아짐)
+		Map<Long, Map<String, Integer>> passRec = enough ? recordCounts(recordItemRepository.findByMember_MemberIdIn(passIds)) : new HashMap<>();
+		Map<String, Integer> myRec = recordCounts(recordItemRepository.findByMember_MemberIdIn(meIds)).getOrDefault(memberId, new HashMap<>());
+		List<Map<String, Object>> records = new ArrayList<>();
+		for(String area : RECORD_AREAS) {
+			Map<String, Object> row = new HashMap<>();
+			row.put("area", area);
+			if(!passRec.isEmpty()) {
+				int sum = 0;
+				for(Map<String, Integer> c : passRec.values()) sum += c.getOrDefault(area, 0);
+				row.put("avg", round(sum / (double) passRec.size(), 1));
+			}
+			row.put("me", myRec.getOrDefault(area, 0));
+			records.add(row);
+		}
+		map.put("records", records);
+		map.put("recordTotal", passRec.size());
+		return map;
+	}
+
+	// [통계 상세] 추가: 이 학과 · 전형 승인된 합격자 회원 번호
+	private Set<Long> passIdsOf(List<AdmissionResult> base, String univName, String majorName, String admType) {
+		Set<Long> passIds = new HashSet<>();
+		for(AdmissionResult r : base) {
+			if(!"PASS".equals(r.getResult())) continue;
+			if(!same(r.getUnivName(), univName) || !same(r.getMajorName(), majorName)) continue;
+			if(admType != null && !admType.isEmpty() && !Objects.equals(r.getAdmType(), admType)) continue;
+			passIds.add(r.getMember().getMemberId());
+		}
+		return passIds;
+	}
+
+	// [통계 상세] 추가: 학생부 키워드 - 회원마다 AI로 한 번 뽑아 record_keyword에 저장
+	//   학생부 항목 수가 저장할 때와 같으면 저장된 키워드를 그대로 씀 (AI 안 부름)
+	//   합격 인증이 새로 승인되면 그 학과를 처음 열 때 새 합격자 것만 추가로 뽑음
+	private static final int KEYWORD_BATCH = 8;      // AI 한 번에 보낼 회원 수
+	private static final int KEYWORD_ITEM_MAX = 80;  // 회원 한 명당 보낼 학생부 항목 최대 수
+	private static final int KEYWORD_MIN_RATE = 20;  // 합격자 20% 이상에게 있는 키워드만
+	private static final int KEYWORD_MAX = 8;
+
+	@Override
+	public Map<String, Object> statsKeywords(Long memberId, String univName, String majorName, String admType) throws Exception {
+		Set<Long> passIds = passIdsOf(baseList("SUSI", false), univName, majorName, admType);
+		if(passIds.size() < MIN_SAMPLE) {
+			throw new Exception("이 학과 합격자가 아직 적어서 키워드를 보여 드릴 수 없어요");
+		}
+		Set<Long> all = new HashSet<>(passIds);
+		all.add(memberId);
+		Map<Long, List<String>> kw = keywordsOf(memberId, all);
+
+		// 합격자 중 키워드가 있는 사람 기준으로 비율 (학생부를 안 올린 합격자는 뺌)
+		Map<String, String> label = new HashMap<>();   // 띄어쓰기 뺀 키 → 화면에 보일 글자
+		Map<String, Integer> cnt = new HashMap<>();
+		int withKw = 0;
+		for(Long id : passIds) {
+			List<String> list = kw.getOrDefault(id, new ArrayList<>());
+			if(list.isEmpty()) continue;
+			withKw++;
+			Set<String> seen = new HashSet<>();
+			for(String k : list) {
+				String key = k.replace(" ", "");
+				if(key.isEmpty() || !seen.add(key)) continue;
+				label.putIfAbsent(key, k.trim());
+				cnt.merge(key, 1, Integer::sum);
+			}
+		}
+		Set<String> mine = new HashSet<>();
+		for(String k : kw.getOrDefault(memberId, new ArrayList<>())) mine.add(k.replace(" ", ""));
+
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for(Map.Entry<String, Integer> e : cnt.entrySet()) {
+			int rate = (int) Math.round(e.getValue() * 100.0 / withKw);
+			if(rate < KEYWORD_MIN_RATE) continue;
+			Map<String, Object> row = new HashMap<>();
+			row.put("keyword", label.get(e.getKey()));
+			row.put("rate", rate);
+			row.put("mine", mine.contains(e.getKey()));
+			rows.add(row);
+		}
+		rows.sort((x, y) -> Integer.compare((int) y.get("rate"), (int) x.get("rate")));
+
+		Map<String, Object> map = new HashMap<>();
+		map.put("total", passIds.size());
+		map.put("keywordTotal", withKw);
+		map.put("keywords", rows.size() > KEYWORD_MAX ? new ArrayList<>(rows.subList(0, KEYWORD_MAX)) : rows);
+		map.put("myKeywords", kw.getOrDefault(memberId, new ArrayList<>()));
+		return map;
+	}
+
+	// 회원들 키워드 - 저장된 게 없거나 학생부 항목 수가 바뀐 회원만 AI로 뽑아 저장
+	private Map<Long, List<String>> keywordsOf(Long callerId, Set<Long> memberIds) throws Exception {
+		Map<Long, List<RecordItem>> items = new HashMap<>();
+		for(RecordItem i : recordItemRepository.findByMember_MemberIdIn(memberIds)) {
+			items.computeIfAbsent(i.getMember().getMemberId(), k -> new ArrayList<>()).add(i);
+		}
+		Map<Long, RecordKeyword> saved = new HashMap<>();
+		for(RecordKeyword k : recordKeywordRepository.findAllById(memberIds)) saved.put(k.getMemberId(), k);
+
+		ObjectMapper om = new ObjectMapper();
+		Map<Long, List<String>> out = new HashMap<>();
+		List<Long> need = new ArrayList<>();
+		for(Long id : memberIds) {
+			List<RecordItem> list = items.getOrDefault(id, new ArrayList<>());
+			if(list.isEmpty()) { out.put(id, new ArrayList<>()); continue; } // 학생부 없음
+			RecordKeyword k = saved.get(id);
+			if(k != null && k.getRecordCount() != null && k.getRecordCount() == list.size()) {
+				out.put(id, om.readValue(k.getKeywords(), new TypeReference<List<String>>() {}));
+			} else {
+				need.add(id);
+			}
+		}
+
+		// 새로 뽑을 회원 - 몇 명씩 묶어서 AI 한 번에
+		for(int from = 0; from < need.size(); from += KEYWORD_BATCH) {
+			List<Long> batch = need.subList(from, Math.min(from + KEYWORD_BATCH, need.size()));
+			List<Map<String, Object>> students = new ArrayList<>();
+			for(Long id : batch) {
+				List<Map<String, String>> recs = new ArrayList<>();
+				for(RecordItem i : items.get(id)) {
+					if(recs.size() >= KEYWORD_ITEM_MAX) break;
+					Map<String, String> one = new HashMap<>();
+					one.put("tab", i.getTab());
+					one.put("area", i.getArea());
+					one.put("title", i.getTitle());
+					recs.add(one);
+				}
+				Map<String, Object> st = new HashMap<>();
+				st.put("id", String.valueOf(id));
+				st.put("records", recs);
+				students.add(st);
+			}
+			Map<String, Object> body = new HashMap<>();
+			body.put("students", students);
+			// 기록은 입시 컨설팅 코드로 (차감 없이 사용량만 기록)
+			Map<String, Object> py = aiLogService.post(callerId, "AI_ADMISSION", gradeAiURL + "/consult/record-keywords", body);
+			if(py == null || py.get("error") != null || !(py.get("keywords") instanceof Map)) {
+				System.out.println("[학생부 키워드] AI 실패 - 이번엔 빼고 보여 줌");
+				continue;
+			}
+			@SuppressWarnings("unchecked")
+			Map<String, Object> res = (Map<String, Object>) py.get("keywords");
+			for(Long id : batch) {
+				Object v = res.get(String.valueOf(id));
+				if(!(v instanceof List)) continue;
+				List<String> list = new ArrayList<>();
+				for(Object o : (List<?>) v) if(o != null && !o.toString().trim().isEmpty()) list.add(o.toString().trim());
+				String json = om.writeValueAsString(list);
+				if(json.length() > 1000) continue; // 칸 크기 넘으면 저장 안 함
+				recordKeywordRepository.save(RecordKeyword.builder()
+						.memberId(id).keywords(json).recordCount(items.get(id).size()).build());
+				out.put(id, list);
+			}
+		}
+		return out;
+	}
+
+	// [통계 상세] 수정: 개인 총평 - 학생부 키워드 + 내 성적 · 내 학생부 활동 이름으로 두 문장
+	//   (숫자는 화면 그래프에 있으니 다시 읽지 않고 결론 · 할 일만)
+	@Override
+	public Map<String, Object> statsComment(Long memberId, String period, String univName,
+			String majorName, String admType) throws Exception {
+		Map<String, Object> detail = statsDetail(memberId, period, univName, majorName, admType);
+		if(!Boolean.TRUE.equals(detail.get("enough"))) {
+			throw new Exception("이 학과 합격자가 아직 적어서 해석할 수 없어요");
+		}
+
+		Map<String, Object> body = new HashMap<>(detail);
+		List<Map<String, String>> myRecords = new ArrayList<>();
+		if(!"JEONGSI".equals(detail.get("period"))) {
+			// 학과 합격자 학생부 키워드 (저장된 걸 쓰므로 보통 AI 안 부름)
+			try {
+				body.put("recordKeywords", statsKeywords(memberId, univName, majorName, admType));
+			} catch(Exception e) {
+				System.out.println("[통계 해석] 키워드 없이 진행 - " + e.getMessage());
+			}
+			for(RecordItem i : recordItemRepository.findByMember_MemberIdOrderByGradePeriodDesc(memberId)) {
+				if(myRecords.size() >= 60) break; // 너무 길면 자름
+				Map<String, String> one = new HashMap<>();
+				one.put("tab", i.getTab());
+				one.put("area", i.getArea());
+				one.put("title", i.getTitle());
+				one.put("gradePeriod", i.getGradePeriod());
+				myRecords.add(one);
+			}
+		}
+		body.put("myRecords", myRecords);
+
+		// 기록은 입시 컨설팅 코드로 (차감 없이 사용량만 기록)
+		Map<String, Object> py = aiLogService.post(memberId, "AI_ADMISSION", gradeAiURL + "/consult/stats-comment", body);
+		if(py == null || py.get("error") != null || py.get("summary") == null) {
+			throw new Exception("AI 해석을 만들지 못했어요 · 잠시 후 다시 눌러 주세요");
+		}
+		return py;
+	}
+
+	// 과목군마다 합격자 25% · 중간 · 75% + 내 값
+	private List<Map<String, Object>> groupRows(String[] names, Map<Long, Map<String, double[]>> pass, Map<String, double[]> me) {
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for(String name : names) {
+			Map<String, Object> row = new HashMap<>();
+			row.put("name", name);
+			List<Double> vals = new ArrayList<>();
+			if(pass != null) {
+				for(Map<String, double[]> g : pass.values()) {
+					double[] a = g.get(name);
+					if(a != null && a[1] > 0) vals.add(a[0] / a[1]);
+				}
+			}
+			Collections.sort(vals);
+			row.put("cnt", vals.size());
+			if(!vals.isEmpty()) {
+				row.put("p25", round(percentile(vals, 0.25), 2));
+				row.put("p50", round(percentile(vals, 0.5), 2));
+				row.put("p75", round(percentile(vals, 0.75), 2));
+			}
+			double[] m = me == null ? null : me.get(name);
+			row.put("me", m != null && m[1] > 0 ? round(m[0] / m[1], 2) : null);
+			rows.add(row);
+		}
+		return rows;
+	}
+
+	// 내신: 회원 → 과목군 → {등급×학점 합, 학점 합}
+	private Map<Long, Map<String, double[]>> naesinGroups(List<SchoolScoreSubject> list) {
+		Map<Long, Map<String, double[]>> map = new HashMap<>();
+		for(SchoolScoreSubject s : list) {
+			if(s.getRankGrade() == null || s.getCredit() == null || s.getCredit() <= 0) continue;
+			String g = groupOf(s.getSubject());
+			if(g == null) continue;
+			double[] a = map.computeIfAbsent(s.getMember().getMemberId(), k -> new HashMap<>())
+					.computeIfAbsent(g, k -> new double[2]);
+			a[0] += s.getRankGrade() * s.getCredit();
+			a[1] += s.getCredit();
+		}
+		return map;
+	}
+
+	// 정시: 회원 → 영역 → {등급 합, 시험 수}
+	private Map<Long, Map<String, double[]>> mockGroups(List<MockScoreArea> list) {
+		Map<Long, Map<String, double[]>> map = new HashMap<>();
+		for(MockScoreArea a : list) {
+			if(a.getGrade() == null || a.getArea() == null) continue;
+			String area = a.getArea().replace(" ", "");
+			String g = area.contains("한국사") ? null
+					: (area.equals("국어") || area.equals("수학") || area.equals("영어")) ? area : "탐구";
+			if(g == null) continue;
+			double[] v = map.computeIfAbsent(a.getMember().getMemberId(), k -> new HashMap<>())
+					.computeIfAbsent(g, k -> new double[2]);
+			v[0] += a.getGrade();
+			v[1] += 1;
+		}
+		return map;
+	}
+
+	// 내신 선택과목: 과목 이름 → 들은 회원 (공통 · 통합 과목, 체육 · 예술은 뺌)
+	private Map<String, Set<Long>> naesinElectives(List<SchoolScoreSubject> list) {
+		Map<String, Set<Long>> map = new HashMap<>();
+		for(SchoolScoreSubject s : list) {
+			if(s.getSubject() == null) continue;
+			if(s.getSubjectType() != null && !"보통교과".equals(s.getSubjectType())) continue;
+			String n = s.getSubject().replace(" ", "");
+			if(n.isEmpty() || n.contains("공통") || n.contains("통합") || n.contains("한국사") || n.contains("과학탐구실험")) continue;
+			map.computeIfAbsent(n, k -> new HashSet<>()).add(s.getMember().getMemberId());
+		}
+		return map;
+	}
+
+	// 정시 선택과목: 모의고사 선택 과목(미적분, 물리학Ⅰ 등) → 고른 회원
+	private Map<String, Set<Long>> mockElectives(List<MockScoreArea> list) {
+		Map<String, Set<Long>> map = new HashMap<>();
+		for(MockScoreArea a : list) {
+			if(a.getElective() == null) continue;
+			String n = a.getElective().replace(" ", "");
+			if(n.isEmpty()) continue;
+			map.computeIfAbsent(n, k -> new HashSet<>()).add(a.getMember().getMemberId());
+		}
+		return map;
+	}
+
+	// 합격자가 많이 들은 과목 순 - 20% 이상만, 8개까지, 나도 들었는지
+	private List<Map<String, Object>> electiveRows(Map<String, Set<Long>> pass, int total, Set<String> mine) {
+		List<Map<String, Object>> rows = new ArrayList<>();
+		for(Map.Entry<String, Set<Long>> e : pass.entrySet()) {
+			int rate = (int) Math.round(e.getValue().size() * 100.0 / total);
+			if(rate < ELECTIVE_MIN_RATE) continue;
+			Map<String, Object> row = new HashMap<>();
+			row.put("subject", e.getKey());
+			row.put("rate", rate);
+			row.put("mine", mine.contains(e.getKey()));
+			rows.add(row);
+		}
+		rows.sort((a, b) -> Integer.compare((int) b.get("rate"), (int) a.get("rate")));
+		return rows.size() > ELECTIVE_MAX ? new ArrayList<>(rows.subList(0, ELECTIVE_MAX)) : rows;
+	}
+
+	// 학생부: 회원 → 영역 → 항목 수
+	private Map<Long, Map<String, Integer>> recordCounts(List<RecordItem> list) {
+		Map<Long, Map<String, Integer>> map = new HashMap<>();
+		for(RecordItem i : list) {
+			String key = null;
+			if("SUBJECT".equals(i.getTab())) key = "세특";
+			else if("CREATIVE".equals(i.getTab()) && i.getArea() != null) {
+				String a = i.getArea().replace(" ", "");
+				if(a.contains("자율")) key = "자율·자치활동";
+				else if(a.contains("동아리")) key = "동아리활동";
+				else if(a.contains("진로")) key = "진로활동";
+			}
+			if(key == null) continue;
+			map.computeIfAbsent(i.getMember().getMemberId(), k -> new HashMap<>()).merge(key, 1, Integer::sum);
+		}
+		return map;
+	}
+
+	// 과목 이름 → 과목군 (과목 코드가 비어 있는 성적이 많아서 이름 글자로 나눔)
+	private static final String[] FOREIGN_LANG = {"중국어", "일본어", "독일어", "프랑스어", "스페인어", "러시아어", "아랍어", "베트남어", "한문"};
+	private String groupOf(String name) {
+		if(name == null) return null;
+		String n = name.replace(" ", "");
+		for(String k : FOREIGN_LANG) if(n.contains(k)) return null;
+		if(n.contains("영어") || n.contains("영미")) return "영어";
+		if(n.contains("수학") || n.contains("대수") || n.contains("미적분") || n.contains("확률") || n.contains("기하")) return "수학";
+		if(n.contains("국어") || n.contains("문학") || n.contains("독서") || n.contains("화법") || n.contains("작문")
+				|| n.contains("언어") || n.contains("매체") || n.contains("고전") || n.contains("문법")) return "국어";
+		if(n.contains("과학") || n.contains("물리") || n.contains("화학") || n.contains("생명") || n.contains("생물") || n.contains("지구")) return "과학";
+		if(n.contains("사회") || n.contains("역사") || n.contains("한국사") || n.contains("지리") || n.contains("윤리")
+				|| n.contains("정치") || n.contains("경제") || n.contains("법") || n.contains("세계사") || n.contains("문화")) return "사회";
+		return null;
 	}
 
 	// 승인 + 통계 동의 + 최근 3개 학년도 + 성적 있는 결과

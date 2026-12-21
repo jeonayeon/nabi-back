@@ -43,4 +43,7 @@ public interface MockScoreAreaRepository extends JpaRepository<MockScoreArea, Lo
 	List<MockScoreArea> findGradeAnalysisAreas(
 	    @Param("memberId") Long memberId
 	);
+
+	// [통계 상세] 추가: 정시 합격자 여러 명의 모의고사 영역 성적 - 영역 평균 · 탐구 선택과목 비교용
+	List<MockScoreArea> findByMember_MemberIdIn(java.util.Collection<Long> memberIds);
 }
