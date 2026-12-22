@@ -301,7 +301,6 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 
 	@Override
 	public Map<String, Object> getProblems(Long memberId, Long studyId) throws Exception {
-		long t0 = System.currentTimeMillis();
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
 		// 문제는 [학습 시작] 뒤 뒤에서 만든다. 아직 만드는 중이면 끝날 때까지 기다리고,
 		// 서버가 멈춰 끝맺지 못한 세트면 새로 차감하지 않고 이어 만든다 (본인 할 일인지는 beginSet이 본다)
@@ -349,8 +348,6 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 					.findFirstByStudy_StudyIdAndAttemptTypeAndSubmittedAtIsNotNullOrderByAttemptNoDesc(studyId, ATTEMPT_FIRST).isPresent());
 			return o;
 		});
-		System.out.println("[problems] study " + studyId + (created ? " 생성" : " 저장본") + " 전체 "
-				+ (System.currentTimeMillis() - t0) + "ms");
 		return out;
 	}
 
