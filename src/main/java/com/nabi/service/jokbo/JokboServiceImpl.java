@@ -236,26 +236,20 @@ public class JokboServiceImpl implements JokboService {
 		return result;
 	}
 
-	// [정리본] 추가: 파이썬에 PDF 만들기 요청 - 문항 위치(쪽 · 영역)까지 보내면 파이썬이 정리본을 만들고,
-	//   점검(빠진 번호 · 위치 없음 · 겹침)에 걸리면 알아서 원본 사진 그대로 만듦
+	// 파이썬에 PDF 만들기 요청 - 올린 시험지 사진 원본 + 맨 뒤 정답표
+	// [정리본 제거] 수정: 문항만 잘라 다시 배치하던 정리본(paperTitle · 쪽 · 영역) 빼고 원본으로 고정 (layout "original")
 	private byte[] makePdf(Jokbo jokbo, String title) throws Exception {
 		Map<String, Object> body = new HashMap<>();
 		body.put("title", title);
-		body.put("paperTitle", paperTitle(jokbo));
 		body.put("pages", pageList(jokbo));
 		body.put("items", pdfItems(jokbo.getJokboId()));
+		body.put("layout", "original");
 		byte[] pdf = new RestTemplate().postForObject(gradeAiURL + "/jokbo/pdf", body, byte[].class);
 		if(pdf == null || pdf.length == 0) throw new Exception("빈 PDF");
 		return pdf;
 	}
 
-	// [정리본] 추가: 정리본 첫 장 제목 - "서울고등학교 · 2023년 1학년 2학기 기말고사 · 수학"
-	private String paperTitle(Jokbo jokbo) {
-		return (jokbo.getSchool() == null ? "" : jokbo.getSchool().getName() + " · ")
-				+ examLabel(jokbo) + " · " + jokbo.getSubject();
-	}
-
-	// [정리본] 수정: 문항 - 번호 · 유형 · 실제 정답(학생 답은 안 보냄) + 쪽 · 영역(정리본 자를 때)
+	// 문항 - 번호 · 유형 · 실제 정답 (학생 답은 안 보냄)
 	private List<Map<String, Object>> pdfItems(Long jokboId) {
 		return jokboItemRepository.findByJokbo_JokboIdOrderByItemIdAsc(jokboId)
 				.stream()
@@ -264,21 +258,8 @@ public class JokboServiceImpl implements JokboService {
 					m.put("no", item.getItemNo());
 					m.put("type", item.getItemType());
 					m.put("answer", item.getAnswer());
-					m.put("page", item.getPageNo());
-					m.put("region", regionOf(item.getImageRegion()));
 					return m;
 				}).collect(Collectors.toList());
-	}
-
-	// 영역 JSON 글자 → Map (없거나 깨졌으면 null → 파이썬 점검이 "위치를 못 찾았어요"로 잡음)
-	@SuppressWarnings("unchecked")
-	private Map<String, Object> regionOf(String json) {
-		if(json == null || json.isBlank()) return null;
-		try {
-			return objectMapper.readValue(json, Map.class);
-		} catch(Exception e) {
-			return null;
-		}
 	}
 
 

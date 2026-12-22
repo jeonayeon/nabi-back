@@ -1,6 +1,7 @@
 package com.nabi.service.mypage;
 
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +23,18 @@ public class RecordServiceImpl implements RecordService {
 	private RecordItemRepository recordItemRepository;
 	@Autowired
 	private RecordFileRepository recordFileRepository;
-	
+
+	// [학생부 개인정보] 추가: DB 저장 전 원문에 섞인 주민번호 · 전화번호 가리기
+	// 파이썬에서 1차로 지우고 오지만, 직접 입력 · 수정한 원문도 있어서 저장 직전에 한 번 더 막음
+	private static final Pattern RRN = Pattern.compile("(?<!\\d)\\d{6}\\s*-?\\s*[1-8][\\d*]{6}(?!\\d)");
+	private static final Pattern PHONE = Pattern.compile("(?<!\\d)0\\d{1,2}[-.\\s]?\\d{3,4}[-.\\s]?\\d{4}(?!\\d)");
+
+	private String maskPrivate(String text) {
+		if(text == null) return null;
+		text = RRN.matcher(text).replaceAll("******-*******");
+		return PHONE.matcher(text).replaceAll("***-****-****");
+	}
+
 	// 전체 목록 가져오기
 	// entity를 그대로 보내지 않는 이유 : Member 객체가 통째로 들어있어서 회원 정보가 같이 나가거나
 	// JSON 변환 중 에러 날 수 있음 → dto에는 memberId만 있어서 안전
@@ -58,6 +70,8 @@ public class RecordServiceImpl implements RecordService {
 		// 직접 채운 항목은 파일 번호 없음
 		// → 새 파일로 바꿀대 파일 항목만 지우고 남길 수 있음
 		itemDto.setRecordFileId(null);
+		// [학생부 개인정보] 추가: 원문 속 주민번호 · 전화번호 가리고 저장
+		itemDto.setOriginText(maskPrivate(itemDto.getOriginText()));
 		// dto → entity로 바꿔서 저장
 		RecordItem item = itemDto.toEntity();
 		recordItemRepository.save(item);
@@ -79,7 +93,7 @@ public class RecordServiceImpl implements RecordService {
 		item.setArea(itemDto.getArea());
 		item.setTitle(itemDto.getTitle());
 		item.setGradePeriod(itemDto.getGradePeriod());
-		item.setOriginText(itemDto.getOriginText());
+		item.setOriginText(maskPrivate(itemDto.getOriginText())); // [학생부 개인정보] 수정: 가리고 저장
 		// 보낸 값으로 전부 덮어쓰기 → 프론트는 수정할 때 모든 칸을 다 보냄
 		
 	}
@@ -129,6 +143,8 @@ public class RecordServiceImpl implements RecordService {
 			item.setMemberId(memberId);
 			// 이 파일에서 읽은 항목이라고 표시
 			item.setRecordFileId(file.getRecordFileId());
+			// [학생부 개인정보] 추가: 파이썬에서 빠져나온 게 있어도 저장 전에 한 번 더 가림
+			item.setOriginText(maskPrivate(item.getOriginText()));
 			recordItemRepository.save(item.toEntity());
 			count++;
 		}
