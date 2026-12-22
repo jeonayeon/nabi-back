@@ -1716,6 +1716,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 
 		// 3-2) 할 일 설명: 내 학습 할 일의 이유·태그·단계를 "항목 × 구간" 묶음마다 만든다 (과목별 한 번). 실패한 과목은 비워 둔다
 		boolean studyNoteFallback = attachStudyNotes(subjects, result, labels, planType, LocalDate.parse(text(body.get("today"))));
+		fixExamDayTags(result, suggestions.get("suggestions"), subjects);
 		attachSuggestionNotes(result, suggestions.get("suggestions"));
 
 		// 4) 5-B 확인할 점. 실패하면 notes만 비운다
@@ -1852,6 +1853,45 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 	 */
 	/** 제안 칸(seedId가 있는 슬롯)에 그 제안의 이유·태그·단계를 넣는다. 초안 화면에서도 보이게 하려는 것이고, AI는 다시 부르지 않는다 */
 	@SuppressWarnings("unchecked")
+	private static final Pattern EXAM_DAYS_TAG = Pattern.compile("^시험 \\d+일 전$");
+
+	/**
+	 * 제안의 "시험 N일 전" 태그는 제안을 만들 때(오늘 기준) 붙는다. 일정에 넣은 뒤 그 제안을 하는 날 기준으로 다시 센다.
+	 * 일정에 못 넣은 제안(제안 칸)은 하는 날이 없으므로 이 태그를 뺀다. suggestions의 tags를 고친다.
+	 */
+	private static void fixExamDayTags(Map<String, Object> result, Object suggestions, List<Map<String, Object>> subjects) {
+		if (!(suggestions instanceof List) || !(result.get("days") instanceof List)) return;
+		Map<String, LocalDate> exams = new HashMap<>();
+		for (Map<String, Object> s : subjects) {
+			String raw = text(s.get("examDate"));
+			if (!raw.isEmpty()) exams.put(text(s.get("subject")), LocalDate.parse(raw));
+		}
+		Map<String, LocalDate> firstDay = new HashMap<>();             // 제안 → 일정에 처음 들어간 날
+		for (Map<String, Object> d : (List<Map<String, Object>>) result.get("days")) {
+			if (!(d.get("slots") instanceof List)) continue;
+			LocalDate day = LocalDate.parse(text(d.get("date")));
+			for (Map<String, Object> slot : (List<Map<String, Object>>) d.get("slots")) {
+				if (slot.get("seedId") != null) firstDay.merge(text(slot.get("seedId")), day, (x, y) -> x.isBefore(y) ? x : y);
+			}
+		}
+		for (Object o : (List<?>) suggestions) {
+			if (!(o instanceof Map) || !(((Map<?, ?>) o).get("tags") instanceof List)) continue;
+			Map<String, Object> sg = (Map<String, Object>) o;
+			LocalDate day = firstDay.get(text(sg.get("seedId")));
+			LocalDate exam = exams.get(text(sg.get("subject")));
+			long left = day == null || exam == null ? 0 : ChronoUnit.DAYS.between(day, exam);
+			List<Object> tags = new ArrayList<>();
+			for (Object t : (List<?>) sg.get("tags")) {
+				if (t != null && EXAM_DAYS_TAG.matcher(String.valueOf(t)).matches()) {
+					if (left > 0) tags.add("시험 " + left + "일 전");
+				} else {
+					tags.add(t);
+				}
+			}
+			sg.put("tags", tags);
+		}
+	}
+
 	private static void attachSuggestionNotes(Map<String, Object> result, Object suggestions) {
 		if (!(suggestions instanceof List) || !(result.get("days") instanceof List)) return;
 		Map<String, Map<?, ?>> bySeed = new HashMap<>();
@@ -2110,6 +2150,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			int units;                       // 잘라 줄 수 있는 쪽·강·Day 수. 하루를 넘겨 하는 단원이나 자를 수 없는 범위는 0
 			double need;                     // 이 구간 범위를 다 하는 데 드는 분 (어림)
 			LocalDate until;                 // 끝낼 날. 없으면 null
+			Set<String> days;                // 이 요일에만 한다 ("쎈은 주말에만"). 없으면 null (매일)
 			LocalDate lastDay;               // 이 항목을 넣을 수 있는 마지막 날
 			LocalDate bigDay;                // 그중 시간이 가장 많은 날 (같으면 뒤쪽)
 			int window;                      // 오늘부터 lastDay까지 남은 시간
@@ -2123,6 +2164,19 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			}
 		}
 	 
+		/** 인강이 아닌 항목의 하는 요일. 정리본이 lectureDays 칸에 넣는다. 없으면 null */
+		private static Set<String> studyDaysOf(Map<String, Object> item) {
+			if (item == null || "LECTURE".equals(text(item.get("itemType"))) || !(item.get("lectureDays") instanceof List)) return null;
+			Set<String> days = new HashSet<>();
+			for (Object d : (List<?>) item.get("lectureDays")) days.add(String.valueOf(d));
+			return days.isEmpty() ? null : days;
+		}
+
+		/** 그날이 항목을 하지 않는 요일인지 */
+		private static boolean offDay(Work w, Room r) {
+			return w.days != null && !w.days.contains(WEEKDAY_KO[r.day.getDayOfWeek().getValue() - 1]);
+		}
+
 		/** 범위가 단원·과처럼 며칠에 걸쳐 하는 큰 단위인지 */
 		private static boolean isBigUnit(String range) {
 			return range.contains("단원") || Pattern.compile("\\d\\s*과(?!목)|lesson|unit|chapter", Pattern.CASE_INSENSITIVE).matcher(range).find();
@@ -2220,7 +2274,10 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 		 */
 		private static void fillEve(String code, Map<String, Object> sec, Room room, List<Work> works) {
 			List<Work> open = new ArrayList<>();
-			for (Work w : works) if (w.until == null || !room.day.isAfter(w.until)) open.add(w);
+			for (Work w : works) if ((w.until == null || !room.day.isAfter(w.until)) && !offDay(w, room)) open.add(w);
+			if (open.isEmpty()) {                                            // 그날 할 요일인 항목이 없으면 요일을 따지지 않는다
+				for (Work w : works) if (w.until == null || !room.day.isAfter(w.until)) open.add(w);
+			}
 			if (open.isEmpty() || room.minutes <= 0) return;
 			open.sort((x, y) -> Double.compare(y.need, x.need));
 			List<Work> picked = open.subList(0, Math.max(1, Math.min(open.size(), room.minutes / SLOT_MIN)));
@@ -2258,6 +2315,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				if (r != null && !isBigUnit(range)) w.units = r[1] - r[0] + 1;
 				String until = item == null || check ? "" : text(item.get("targetEndDate"));
 				if (!until.isEmpty()) w.until = LocalDate.parse(until);
+				if (!check) w.days = studyDaysOf(item);                    // 시험 직전 점검은 요일을 따지지 않는다
 				works.add(w);
 			}
 			for (Work w : works) {
@@ -2275,9 +2333,15 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 			for (Work w : works) {
 				w.left = w.need;
 				if (w.until != null && rooms.get(0).day.isAfter(w.until)) w.until = null;   // 이 구간에서는 끝낼 날을 지킬 수 없으면 구간 전체를 쓴다
+				if (w.days != null) {                                        // 이 구간에 그 요일이 (끝낼 날 전에) 하루도 없으면 요일을 따지지 않는다
+					boolean any = false;
+					for (Room r : rooms) if (!offDay(w, r) && (w.until == null || !r.day.isAfter(w.until)) && r.minutes > 0) any = true;
+					if (!any) w.days = null;
+				}
 				int most = 0;
 				for (Room r : rooms) {
 					if (w.until != null && r.day.isAfter(w.until)) continue;
+					if (offDay(w, r)) continue;
 					w.window += r.minutes;
 					w.lastDay = r.day;
 					if (r.minutes >= most) { most = r.minutes; w.bigDay = r.day; }
@@ -2289,6 +2353,7 @@ public class PlanMakeServiceImpl implements PlanMakeService {
 				double density = 0;                                          // 남은 필요 시간 ÷ 남은 시간. 1을 넘으면 시간이 모자란 것
 				for (Work w : works) {
 					if (w.until != null && room.day.isAfter(w.until)) continue;
+					if (offDay(w, room)) continue;                           // 하지 않는 요일
 					open.add(w);
 					density += w.left / w.window;
 				}
