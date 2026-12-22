@@ -5,9 +5,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.time.ZoneId;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import com.nabi.service.credit.CreditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
@@ -35,6 +37,7 @@ import com.nabi.repository.MembershipUserRepository;
 import com.nabi.repository.NotificationRepository;
 import com.nabi.repository.SchoolRepository;
 import com.nabi.repository.fcm.FCMRepository;
+import com.nabi.service.auth.SignupEmailHistoryService;
 
 
 
@@ -55,6 +58,12 @@ public class MemberServiceImpl implements MemberService {
 	private final ObjectMapper objectMapper = new ObjectMapper();
 
 	@Autowired
+    private CreditService creditService;
+	
+	@Autowired
+	private SignupEmailHistoryService signupEmailHistoryService;
+
+    @Autowired
 	private MemberRepository memberRepository;
 	
 	@Autowired
@@ -81,7 +90,6 @@ public class MemberServiceImpl implements MemberService {
     @Autowired
     private FirebaseMessaging firebaseMessaging;
     
-
     // 추가
     @Autowired
     private MembershipUserRepository membershipUserRepository;
@@ -91,9 +99,58 @@ public class MemberServiceImpl implements MemberService {
 	
 	// 1. 회원가입
 	@Override
-	public void join(MemberDto memberDto, MultipartFile profile) throws Exception {
+	@org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public void join(MemberDto memberDto, MultipartFile profile) throws Exception {
 		
-		if (memberRepository.findByLoginId(memberDto.getLoginId()).isPresent()) throw new Exception("사용자 아이디 중복 오류");
+		// 미탈퇴 회원 아이디 중복 검사
+		if (memberRepository.existsByLoginIdAndWithdrawnAtIsNull(
+		        memberDto.getLoginId())) {
+
+		    throw new Exception("이미 사용 중인 아이디입니다.");
+		}
+
+		// 이메일 정규화
+		String email = memberDto.getEmail();
+
+		if (email == null || email.isBlank()) {
+		    throw new Exception("이메일을 입력해 주세요.");
+		}
+
+		email = email.trim().toLowerCase(java.util.Locale.ROOT);
+
+		// 미탈퇴 회원 이메일 중복 검사
+		if (memberRepository.existsCurrentEmail(email)) {
+		    throw new Exception("이미 사용 중인 이메일입니다.");
+		}
+
+		// 이메일 가입 이력을 기준으로 최초 가입 여부 판정
+		boolean firstSignup =
+		        signupEmailHistoryService.claimFirstSignup(email);
+
+		memberDto.setEmail(email);
+		
+		// 최종 회원가입 시 이메일 인증 재검증
+		EmailVerification verification =
+		        emailVerificationRepository
+		            .findTopByEmailAndPurposeOrderByCreatedAtDesc(
+		                    email, "join")
+		            .orElseThrow(() ->
+		                    new Exception("이메일 인증이 필요합니다."));
+
+		LocalDateTime now = LocalDateTime.now();
+
+		if (verification.getVerifiedAt() == null
+		        || verification.getUsedAt() != null
+		        || !verification.getExpiresAt().isAfter(now)
+		        || verification.getAttemptCount() > 5
+		        || memberDto.getEmailCode() == null
+		        || !bCryptPasswordEncoder.matches(
+		                memberDto.getEmailCode().trim(),
+		                verification.getCodeHash())) {
+
+		    throw new Exception(
+		            "이메일 인증 정보가 유효하지 않습니다.");
+		}
 
 		if (profile != null && !profile.isEmpty()) {
 			File upFile = new File(pupload, profile.getOriginalFilename()); // upFile이라는 이름의 새로운 파일을 만들고 프로필 사진의 경로이름을 제목으로??
@@ -108,7 +165,21 @@ public class MemberServiceImpl implements MemberService {
 		
 		//memberRepository.save(memberDto.toEntity());
 	      
-	      Member member = memberDto.toEntity();
+		// 신규 회원가입에 필요한 정보만 엔티티에 반영
+		Member member = Member.builder()
+		        .loginId(memberDto.getLoginId())
+		        .email(memberDto.getEmail())
+		        .passwordHash(memberDto.getPasswordHash())
+		        .name(memberDto.getName())
+		        .nickname(memberDto.getNickname())
+		        .profileImg(memberDto.getProfileImg())
+		        .grade(memberDto.getGrade())
+		        .statsAgree(memberDto.getStatsAgree())
+		        .role("USER")
+		        .status("ACTIVE")
+		        .point(0L)
+		        .build();
+              if (member.getMemberId() != null) throw new IllegalArgumentException("신규 회원 정보가 올바르지 않습니다.");
 	      
 	      if(memberDto.getSchoolId() != null) {
 	         School school = schoolRepository.findById(memberDto.getSchoolId())
@@ -117,7 +188,14 @@ public class MemberServiceImpl implements MemberService {
 	         member.setSchoolLevel(school.getSchoolLevel());
 	      }
 	      memberRepository.save(member);
+
+		  // 최초 가입 2,000C / 재가입 0C
+		  creditService.grantSignupCredit( member.getMemberId(), firstSignup);
 	      // ------------------------ 수정함 ---------------------------------------
+		  
+		  // 회원가입에 사용된 인증번호 재사용 방지
+		  verification.setUsedAt(LocalDateTime.now());
+		  emailVerificationRepository.save(verification);
 		
 	}
 
@@ -129,6 +207,18 @@ public class MemberServiceImpl implements MemberService {
 
 	@Override
 	public boolean verifyEmail(String email) throws Exception {
+		
+		// 이메일 정규화
+		if (email == null || email.isBlank()) {
+		    throw new Exception("이메일을 입력해 주세요.");
+		}
+
+		email = email.trim().toLowerCase(java.util.Locale.ROOT);
+
+		// 미탈퇴 회원 이메일 중복 검사
+		if (memberRepository.existsCurrentEmail(email)) {
+		    throw new Exception("이미 사용 중인 이메일입니다.");
+		}
 		
 		// 1. 랜덤 6자리 숫자 생성 (100000 ~ 999999)
 		String code = String.valueOf((int)(Math.random()*900000) + 100000);
@@ -159,14 +249,49 @@ public class MemberServiceImpl implements MemberService {
 	}
 
 	@Override
-	public boolean checkEmailCode(String email, String emailCode) throws Exception {
-		
-		// DB에 있는 해시코드
-		EmailVerification emailVerification = emailVerificationRepository.findTopByEmailOrderByCreatedAtDesc(email).orElseThrow(()->new Exception("해당 이메일이 존재하지 않습니다."));
-		String codeHash = emailVerification.getCodeHash();
-		
-		// 비교
-		return bCryptPasswordEncoder.matches(emailCode, codeHash);
+	@org.springframework.transaction.annotation.Transactional
+	public boolean checkEmailCode(
+	        String email, String emailCode) throws Exception {
+
+	    if (email == null || email.isBlank()
+	            || emailCode == null || emailCode.isBlank()) {
+	        return false;
+	    }
+
+	    email = email.trim()
+	            .toLowerCase(java.util.Locale.ROOT);
+
+	    EmailVerification verification =
+	            emailVerificationRepository
+	                .findTopByEmailAndPurposeOrderByCreatedAtDesc(
+	                        email, "join")
+	                .orElse(null);
+
+	    LocalDateTime now = LocalDateTime.now();
+
+	    // 인증번호 유효기간 및 사용 여부 확인
+	    if (verification == null
+	            || verification.getUsedAt() != null
+	            || !verification.getExpiresAt().isAfter(now)
+	            || verification.getAttemptCount() >= 5) {
+	        return false;
+	    }
+
+	    // 인증 시도 횟수 증가
+	    verification.setAttemptCount(
+	            verification.getAttemptCount() + 1);
+
+	    boolean matched = bCryptPasswordEncoder.matches(
+	            emailCode.trim(),
+	            verification.getCodeHash());
+
+	    if (matched) {
+	        verification.setVerifiedAt(now);
+	    }
+
+	    emailVerificationRepository.save(verification);
+
+	    return matched;
 	}
 
 	@Override
@@ -388,11 +513,26 @@ public class MemberServiceImpl implements MemberService {
 
 	
 	
-	// 추가
 	@Override
 	@Transactional(readOnly = true)
 	public MembershipUserDto membershipUser(Long memberId) {
-	    MembershipUser membershipUser = membershipUserRepository.findByMember_MemberId(memberId);
-	    return membershipUser == null ? null : membershipUser.toDto();
+
+	    LocalDateTime now =
+	            LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+
+	    return membershipUserRepository
+	            .findByMember_MemberIdOrderByMembershipUserIdDesc(memberId)
+	            .stream()
+	            .filter(mu -> mu.getMembership() != null)
+	            .filter(mu -> "PREMIUM".equals(
+	                    mu.getMembership().getType()))
+	            .filter(mu -> "SUCCESS".equals(mu.getStatus()))
+	            .filter(mu -> mu.getStartAt() != null
+	                    && !mu.getStartAt().isAfter(now))
+	            .filter(mu -> mu.getEndAt() != null
+	                    && mu.getEndAt().isAfter(now))
+	            .findFirst()
+	            .map(MembershipUser::toDto)
+	            .orElse(null);
 	}
 }

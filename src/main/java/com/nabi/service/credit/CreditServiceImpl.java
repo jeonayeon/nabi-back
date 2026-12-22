@@ -105,38 +105,13 @@ public class CreditServiceImpl implements CreditService {
 
         } else {
 
-            // ========================================
-            // 3. 무료 크레딧 사용 기간 계산
-            // ========================================
+            return creditBalanceRepository.findByMember_MemberIdAndFreeWalletTrue(memberId)
+                    .orElseGet(() -> {
+                        if (!creditBalanceRepository.findByMember_MemberIdOrderByPeriodStartDesc(memberId).isEmpty())
+                            throw new IllegalStateException("기존 무료 잔액의 전환 확인이 필요합니다.");
+                        return saveFreeWallet(member, now, 0);
+                    });
 
-            membership = membershipRepository
-                    .findByTypeAndDurationMonthsAndIsUseTrue(
-                            FREE, 1)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "무료 요금제가 등록되지 않았습니다."));
-
-            // 현재 월 1일
-            periodStart = now.toLocalDate()
-                    .withDayOfMonth(1)
-                    .atStartOfDay();
-
-            // 다음 달 1일
-            periodEnd = periodStart.plusMonths(1);
-
-            // 이번 달에 프리미엄 이용권이 만료된 경우
-            // 무료 크레딧 사용 시작일을 만료일로 설정
-            LocalDateTime lastPremiumEnd = memberships.stream()
-                    .filter(item -> isPaidPremium(item))
-                    .map(MembershipUser::getEndAt)
-                    .filter(endAt -> !endAt.isAfter(now))
-                    .max(LocalDateTime::compareTo)
-                    .orElse(null);
-
-            if (lastPremiumEnd != null
-                    && lastPremiumEnd.isAfter(periodStart)) {
-
-                periodStart = lastPremiumEnd;
-            }
         }
 
         // ========================================
@@ -191,7 +166,8 @@ public class CreditServiceImpl implements CreditService {
 
         for (CreditBalance previous : previousBalances) {
 
-            if (previous.getPeriodStart().isBefore(periodStart)
+            if (!Boolean.TRUE.equals(previous.getFreeWallet())
+                    && previous.getPeriodStart().isBefore(periodStart)
                     && previous.getPeriodEnd().isAfter(periodStart)) {
 
                 previous.setPeriodEnd(periodStart);
@@ -240,6 +216,81 @@ public class CreditServiceImpl implements CreditService {
     // ========================================
     // 8. 정상 결제된 프리미엄 이용권 확인
     // ========================================
+
+    @Override
+    @Transactional
+    public void grantSignupCredit(
+            Long memberId, boolean firstSignup) {
+
+        // 동일 회원의 동시 지급 요청 방지
+        Member member = memberRepository
+                .findByIdForUpdate(memberId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "존재하지 않는 회원입니다."));
+
+        // 기존 무료 지갑이 있으면 추가 지급하지 않음
+        if (creditBalanceRepository
+                .findByMember_MemberIdAndFreeWalletTrue(memberId)
+                .isPresent()) {
+            return;
+        }
+
+        String eventKey = "SIGNUP:" + memberId;
+
+        if (creditHistoryRepository
+                .findByEventKey(eventKey)
+                .isPresent()) {
+
+            throw new IllegalStateException(
+                    "최초 지급 이력과 무료 크레딧 지갑의 정합성 확인이 필요합니다.");
+        }
+
+        if (!creditBalanceRepository
+                .findByMember_MemberIdOrderByPeriodStartDesc(memberId)
+                .isEmpty()) {
+
+            throw new IllegalStateException(
+                    "기존 크레딧 잔액의 전환 확인이 필요합니다.");
+        }
+
+        // 최초 가입: 무료 이용권 설정값 지급
+        // 재가입: 0C
+        int grant = firstSignup
+                ? membershipRepository
+                    .findByTypeAndDurationMonthsAndIsUseTrue(FREE, 1)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "무료 이용권이 등록되지 않았습니다."))
+                    .getMonthlyCredits()
+                : 0;
+
+        LocalDateTime start =
+                LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+
+        // 신규 및 재가입 회원 모두 무료 지갑 생성
+        CreditBalance wallet =
+                saveFreeWallet(member, start, grant);
+
+        // 실제 크레딧 지급이 있는 경우에만 지급 이력 저장
+        if (grant > 0) {
+            creditHistoryRepository.save(
+                    CreditHistory.builder()
+                            .creditBalance(wallet)
+                            .type("GRANT")
+                            .amount(grant)
+                            .balance(grant)
+                            .eventKey(eventKey)
+                            .build()
+            );
+        }
+    }
+
+    private CreditBalance saveFreeWallet(Member member, LocalDateTime start, int grant) {
+        return creditBalanceRepository.save(CreditBalance.builder()
+                .member(member).freeWallet(true).periodStart(start)
+                .periodEnd(LocalDateTime.of(9999, 12, 31, 0, 0))
+                .granted(grant).balance(grant).build());
+
+    }
 
     private boolean isPaidPremium(MembershipUser item) {
 

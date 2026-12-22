@@ -200,7 +200,7 @@ public class JeongsiPlanController {
 		try {
 			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId(), PLAN_TYPE));
 		} catch(PlanCreditException e) {
-			return e.toResponse();
+			throw e;
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);
