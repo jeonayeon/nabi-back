@@ -9,9 +9,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nabi.auth.PrincipalDetails;
-import com.nabi.service.plan.PlanCreditException;
 import com.nabi.service.plan.PlanCreditService;
 
 /**
@@ -21,7 +19,7 @@ import com.nabi.service.plan.PlanCreditService;
 @Component
 public class PlanCreditInterceptor implements HandlerInterceptor {
 
-	private static final ObjectMapper OM = new ObjectMapper();
+
 
 	@Autowired
 	private PlanCreditService planCreditService;
@@ -32,14 +30,7 @@ public class PlanCreditInterceptor implements HandlerInterceptor {
 
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth == null || !(auth.getPrincipal() instanceof PrincipalDetails)) return true;   // 로그인 검사는 시큐리티가 함
-		try {
-			planCreditService.checkPlanSave(((PrincipalDetails) auth.getPrincipal()).getMember().getMemberId());
-			return true;
-		} catch (PlanCreditException e) {
-			response.setStatus(HttpServletResponse.SC_PAYMENT_REQUIRED);
-			response.setContentType("application/json;charset=UTF-8");
-			response.getWriter().write(OM.writeValueAsString(e.toBody()));
-			return false;
-		}
+        planCreditService.checkPlanSave(((PrincipalDetails) auth.getPrincipal()).getMember().getMemberId());
+        return true;
 	}
 }

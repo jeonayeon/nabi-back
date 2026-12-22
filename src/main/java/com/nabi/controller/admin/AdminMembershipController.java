@@ -1,5 +1,7 @@
 package com.nabi.controller.admin;
 
+import com.nabi.service.membership.PaymentQueryService;
+import org.springframework.web.bind.annotation.GetMapping;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +18,14 @@ import com.nabi.util.PageInfo;
 
 @RestController
 public class AdminMembershipController {
+    @Autowired
+    private PaymentQueryService paymentQuery;
+
+    @GetMapping("/admin/toss-test-orders")
+    public ResponseEntity<?> recentTestOrders() {
+        return ResponseEntity.ok(paymentQuery.recentTestOrders());
+    }
+
 	
 	
 	@Autowired

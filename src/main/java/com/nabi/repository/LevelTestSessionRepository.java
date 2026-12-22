@@ -83,6 +83,9 @@ public interface LevelTestSessionRepository
 	        String status
 	);
 
+    // 복수 과목 시험도 전체 응시 횟수에는 한 번만 포함한다.
+    long countByMember_MemberIdAndStatusIn(Long memberId, List<String> statuses);
+
     // 제출한 시험만 집계하고 복수 과목 시험은 해당하는 각 과목에 포함한다.
     String SUBJECT_FILTER = " FROM level_test_session s WHERE s.member_id = :memberId "
             + "AND s.status IN ('SUBMITTED', 'ANALYZING', 'COMPLETED') "

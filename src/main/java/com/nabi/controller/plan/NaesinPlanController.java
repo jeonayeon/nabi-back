@@ -237,7 +237,7 @@ public class NaesinPlanController {
 			// 종류를 넘기는 confirm을 불러야 @Transactional이 걸린다 (인터페이스의 default 메서드를 거치면 걸리지 않는다)
 			return ResponseEntity.ok(planMakeService.confirm(req, principalDetails.getMember().getMemberId(), "NAESIN"));
 		} catch(PlanCreditException e) {
-			return e.toResponse();
+			throw e;
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

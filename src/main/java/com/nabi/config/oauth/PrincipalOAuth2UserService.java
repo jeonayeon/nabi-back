@@ -2,6 +2,7 @@ package com.nabi.config.oauth;
 
 import java.util.Optional;
 
+import com.nabi.service.credit.CreditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.nabi.auth.PrincipalDetails;
 import com.nabi.entity.Member;
 import com.nabi.repository.MemberRepository;
+import com.nabi.service.auth.SignupEmailHistoryService;
 
 
 
@@ -34,13 +36,20 @@ import com.nabi.repository.MemberRepository;
 public class PrincipalOAuth2UserService extends DefaultOAuth2UserService {
 
 	@Autowired
+    private CreditService creditService;
+
+	@Autowired
+	private SignupEmailHistoryService signupEmailHistoryService;
+	
+    @Autowired
 	private MemberRepository memberRepository;
 	
 	
 	
 	// Spring이 자동 호출 : 소셜 서버에서 사용자 정보 받아와서 processOAuth2User로 넘김
 	@Override
-	public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
+	@org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
 		
 		OAuth2User oAuth2User = super.loadUser(userRequest);
 		return processOAuth2User(userRequest, oAuth2User);
@@ -66,39 +75,87 @@ public class PrincipalOAuth2UserService extends DefaultOAuth2UserService {
 		
 		
 		
-		// 2. DB에서 기존 회원 조회 (provider + providerId 조합으로 구분)
-		Optional<Member> omember = memberRepository.findByProviderAndProviderId(oAuth2UserInfo.getProvider(), oAuth2UserInfo.getProviderId());
-			
-		
-			
-		// 3. 만약 member가 없다면, 자동 회원가입
+		// 2. 미탈퇴 소셜 회원 조회
+		Optional<Member> omember =
+		        memberRepository.findByProviderAndProviderId(
+		                oAuth2UserInfo.getProvider(),
+		                oAuth2UserInfo.getProviderId());
+
 		Member member;
-		
-		if (omember.isEmpty()) {  
-				member = Member.builder()
-					.loginId(oAuth2UserInfo.getProviderId())
-					.name(oAuth2UserInfo.getName())
-					.nickname(oAuth2UserInfo.getNickname())
-					.profileImg(oAuth2UserInfo.getProfileImage())
-					.provider(oAuth2UserInfo.getProvider())
-					.providerId(oAuth2UserInfo.getProviderId())
-					.build();
-			
-		// 			      있다면, 소셜 최신 정보로 업데이트
-		} else {  
-				member = omember.get();
-				member.setName(oAuth2UserInfo.getName());
-				member.setNickname(oAuth2UserInfo.getNickname());
-				member.setEmail(oAuth2UserInfo.getEmail());
-				member.setProfileImg(oAuth2UserInfo.getProfileImage());
+		boolean firstSignup = false;
+
+		// 3. 신규 소셜 회원가입
+		if (omember.isEmpty()) {
+
+		    String email = oAuth2UserInfo.getEmail();
+
+		    // 이메일이 없는 경우 신규 가입 제한
+		    if (email == null || email.isBlank()) {
+		        throw new OAuth2AuthenticationException(
+		                "email_required");
+		    }
+
+		    email = email.trim()
+		            .toLowerCase(java.util.Locale.ROOT);
+
+		    // 미탈퇴 회원 이메일 중복 검사
+		    if (memberRepository.existsCurrentEmail(email)) {
+		        throw new OAuth2AuthenticationException(
+		                "email_already_exists");
+		    }
+
+		    // 소셜 회원 아이디 중복 검사
+		    if (memberRepository.existsByLoginIdAndWithdrawnAtIsNull(
+		            oAuth2UserInfo.getProviderId())) {
+
+		        throw new OAuth2AuthenticationException(
+		                "login_id_already_exists");
+		    }
+
+		    // 소셜 신규 회원의 이메일 가입 이력 확인 및 등록
+		    firstSignup =
+		            signupEmailHistoryService.claimFirstSignup(email);
+
+		    member = Member.builder()
+		            .loginId(oAuth2UserInfo.getProviderId())
+		            .email(email)
+		            .name(oAuth2UserInfo.getName())
+		            .nickname(oAuth2UserInfo.getNickname())
+		            .profileImg(oAuth2UserInfo.getProfileImage())
+		            .provider(oAuth2UserInfo.getProvider())
+		            .providerId(oAuth2UserInfo.getProviderId())
+		            .build();
+
+		} else {
+
+		    // 기존 소셜 회원 로그인
+		    member = omember.get();
+
+		    if (!"ACTIVE".equals(member.getStatus())
+		            || member.getWithdrawnAt() != null) {
+
+		        throw new OAuth2AuthenticationException(
+		                "inactive_member");
+		    }
+
+		    member.setName(oAuth2UserInfo.getName());
+		    member.setNickname(oAuth2UserInfo.getNickname());
+		    member.setProfileImg(oAuth2UserInfo.getProfileImage());
+
+		    // 기존 이메일은 자동 변경하지 않음
 		}
-		
+
 		memberRepository.save(member);
-			
-		
-		
-		// 4. 저장 후 PrincipalDetails(신분증) 반환
-		return new PrincipalDetails(member, oAuth2User.getAttributes());
+
+		// 신규 회원만 무료 크레딧 지갑 생성
+		if (omember.isEmpty()) {
+		    creditService.grantSignupCredit(
+		            member.getMemberId(), firstSignup);
+		}
+
+		// 4. 인증 회원 정보 반환
+		return new PrincipalDetails(
+		        member, oAuth2User.getAttributes());
 	
 	}
 				

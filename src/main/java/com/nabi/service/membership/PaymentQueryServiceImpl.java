@@ -91,7 +91,13 @@ public class PaymentQueryServiceImpl
     // 4. 결제 내역 DTO 변환
     // ========================================
 
-    private PaymentHistoryResponseDto toPaymentHistoryDto(
+    @Override
+    public List<PaymentHistoryResponseDto> recentTestOrders() {
+        return membershipHistoryRepository.findTop100ByPayTypeOrderByHistoryIdDesc("TOSS_TEST")
+                .stream().map(this::toPaymentHistoryDto).collect(Collectors.toList());
+    }
+
+    PaymentHistoryResponseDto toPaymentHistoryDto(
             MembershipHistory history) {
 
         Membership membership =
@@ -100,7 +106,7 @@ public class PaymentQueryServiceImpl
         Card card = history.getCard();
 
         boolean testPayment =
-                "TEST".equals(history.getPayType());
+                "TEST".equals(history.getPayType()) || "TOSS_TEST".equals(history.getPayType());
 
         // 이용권 이름
         String membershipName = "이용권";
@@ -117,8 +123,7 @@ public class PaymentQueryServiceImpl
             }
         }
 
-        // TEST 결제는 실제 청구되지 않음
-        // 실제 PG 결제 금액은 추후 승인 결과와 연동
+        // 가상 결제와 토스 테스트 승인은 모두 실제 청구액 0원
         Integer actualAmount = testPayment ? 0 : null;
 
         return PaymentHistoryResponseDto.builder()
@@ -168,9 +173,9 @@ public class PaymentQueryServiceImpl
                                 ? null
                                 : card.getLast())
 
-                .periodStart(history.getPeriodStart())
+                .periodStart(history.getMembershipUser() == null ? null : history.getPeriodStart())
 
-                .periodEnd(history.getPeriodEnd())
+                .periodEnd(history.getMembershipUser() == null ? null : history.getPeriodEnd())
 
                 .paidAt(history.getPaidAt())
 
@@ -187,6 +192,7 @@ public class PaymentQueryServiceImpl
 
         return PaymentCardDto.builder()
 
+                .tossTest(TossGateway.isTestCard(card))
                 .cardId(card.getCardId())
 
                 .cardName(card.getCardName())
