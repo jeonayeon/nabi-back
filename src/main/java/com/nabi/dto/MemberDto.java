@@ -17,6 +17,7 @@ import lombok.NoArgsConstructor;
 public class MemberDto {
 	private Long memberId;
 	private String email;
+	private String emailCode; // 회원가입 이메일 인증번호
 	private String loginId;
 	private String passwordHash;
 	private String name;

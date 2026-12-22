@@ -23,6 +23,7 @@ public class LevelTestSubjectHistoryDto {
         private Long sessionId;
         private LocalDateTime startedAt;
         private String gradeName;
+        private String goal;
         private String scope;
         private String status;
         private BigDecimal scoreRate;

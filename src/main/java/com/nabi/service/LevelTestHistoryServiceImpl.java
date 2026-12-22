@@ -781,7 +781,7 @@ public class LevelTestHistoryServiceImpl
 
         if (page == 0 && entries.size() > 0 && entries.get(0).getScoreRate() != null) {
             LevelTestSession latest = sessions.getContent().get(0);
-            String goal = readScopeData(latest).path("goal").asText(null);
+            String goal = entries.get(0).getGoal();
             String scope = entries.get(0).getScope();
             if (goal != null && scope != null) {
                 sessionRepository.findPreviousSubjectTest(memberId, subject,
@@ -819,11 +819,13 @@ public class LevelTestHistoryServiceImpl
                         .findFirst().orElse(null);
             }
         }
+        JsonNode scopeData = readScopeData(session);
         return Entry.builder()
                 .sessionId(session.getSessionId())
                 .startedAt(session.getStartedAt())
                 .gradeName(resolveGradeName(session.getGradeLevel()))
-                .scope(readScopes(readScopeData(session)).get(subject))
+                .goal(scopeData.path("goal").asText(null))
+                .scope(readScopes(scopeData).get(subject))
                 .status(session.getStatus())
                 .scoreRate(subjectRate(session, subject))
                 .level(level)

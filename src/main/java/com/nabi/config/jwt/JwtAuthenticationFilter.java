@@ -46,76 +46,78 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
 
 	@Override
-	protected void successfulAuthentication(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
-											Authentication authResult) throws IOException, ServletException {
-		
-		// 인코딩
-		response.setContentType("application/json; charset=utf-8");
-		
-		
-		// 1. 인증이 완료된 신분증에서 이름을 꺼내고, 팔찌 2개를 제작한다
-		PrincipalDetails principalDetails = (PrincipalDetails)authResult.getPrincipal();
-		String username = principalDetails.getUsername();
-		
-		String accessToken = jwtToken.makeAccessToken(username);
-		String refreshToken = jwtToken.makeRefreshToken(username);
-		
+	protected void successfulAuthentication(
+	        HttpServletRequest request,
+	        HttpServletResponse response,
+	        FilterChain chain,
+	        Authentication authResult)
+	        throws IOException, ServletException {
 
-		// 2. 응답(response) = 헤더(access토큰과 refresh 토큰 쿠키)+바디(사용자 정보)를 react에 보낸다
-		//   1) accessToken : 앞에 "Bearer "을 붙이고, 헤더에 "Authentication"라는 이름으로 access 토큰을 담아 보낸다
-		response.addHeader(JWTProperties.HEADER_STRING, JWTProperties.TOKEN_PREFIX+accessToken);
-		
-		//   2) refreshToken : refresh 토큰 쿠키를 만들어서, 헤더에 "Set-Cookie"라는 이름으로 refresh 토큰 쿠키를 담아 보낸다
-		ResponseCookie refreshTokenCookie = ResponseCookie.from("refresh_token", refreshToken)
-															.httpOnly(true) // JS 접근 차단
-															.secure(true) // https(보안연결) 환경에서만 네트워크를 통해 전송되도록 제한
-															.path("/") // 이 쿠키가 브라우저에서 백엔드에 자동 전송될 때 어떤 URL(경로)에서 유효한지를 지정 - 모든 경로에서 자동 전송
-															.sameSite("None") // 크로스 오리진(Cross-Origin) 환경에서도 쿠키 전송을 허용
-															.maxAge(100*6*6*12) // 쿠키 유효시간 - 12시간
-															.build();
-		response.addHeader("Set-Cookie", refreshTokenCookie.toString());
-		
-		//   3) 사용자 정보를 Body에 담아 보낸다 (단, 비밀번호는 꼭 제거)
-		Member member = principalDetails.getMember();
-		MembershipUserDto membershipUser = memberService.membershipUser(member.getMemberId());
-		
-		
-		//      이때, 탈퇴한 회원(status=="UNACTIVE")이면 토큰발급을 거부한다!
-		if ("UNACTIVE".equals(member.getStatus())) {
-		    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-		    response.getWriter().write("{\"error\":\"withdrawn\"}");
-		    return;
-		}
-		
-		member.setPasswordHash("");
+	    response.setContentType("application/json; charset=utf-8");
 
-		
-		// 추가
-		ObjectMapper objectMapper = new ObjectMapper();
-		objectMapper.registerModule(new JavaTimeModule());
+	    PrincipalDetails principalDetails =
+	            (PrincipalDetails) authResult.getPrincipal();
 
-		Map<String, Object> result = objectMapper.convertValue(member, Map.class);
-		result.put("membershipUser", membershipUser);
+	    Member member = principalDetails.getMember();
 
-	//	이런 형태 {
-	//			  "memberId": 1,
-	//			  "name": "홍길동",
-	//			  "profileImg": "abc.jpg",
-	//			  "role": "USER",
-	//			  "loginId": "hong123",
-	//
-	//			  "membershipUser": {
-	//			    "membershipUserId": 5,
-	//			    "status": "ACTIVE",
-	//			    "startAt": "2026-01-01T00:00:00",
-	//			    "membershipPrice": 9900
-	//			  }
-	//			}
-		
-		
-		
-		response.getWriter().write(objectMapper.writeValueAsString(result));
-		
+	    // 탈퇴 회원 토큰 발급 차단
+	    if ("UNACTIVE".equals(member.getStatus())
+	            || member.getWithdrawnAt() != null) {
+
+	        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+	        response.getWriter().write("{\"error\":\"withdrawn\"}");
+	        return;
+	    }
+
+	    // 정지 등 비활성 회원 토큰 발급 차단
+	    if (!"ACTIVE".equals(member.getStatus())) {
+	        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+	        response.getWriter().write("{\"error\":\"inactive\"}");
+	        return;
+	    }
+
+	    String username = principalDetails.getUsername();
+	    Long memberId = member.getMemberId();
+
+	    MembershipUserDto membershipUser =
+	            memberService.membershipUser(memberId);
+
+	    // 회원 고유 번호를 포함한 토큰 발급
+	    String accessToken =
+	            jwtToken.makeAccessToken(username, memberId);
+
+	    String refreshToken =
+	            jwtToken.makeRefreshToken(username, memberId);
+
+	    response.addHeader(
+	            JWTProperties.HEADER_STRING,
+	            JWTProperties.TOKEN_PREFIX + accessToken);
+
+	    ResponseCookie refreshTokenCookie =
+	            ResponseCookie.from("refresh_token", refreshToken)
+	                    .httpOnly(true)
+	                    .secure(true)
+	                    .path("/")
+	                    .sameSite("None")
+	                    .maxAge(JWTProperties.REFRESH_EXPIRATION_TIME / 1000L)
+	                    .build();
+
+	    response.addHeader(
+	            "Set-Cookie", refreshTokenCookie.toString());
+
+	    ObjectMapper objectMapper = new ObjectMapper();
+	    objectMapper.registerModule(new JavaTimeModule());
+
+	    Map<String, Object> result =
+	            objectMapper.convertValue(member, Map.class);
+
+	    // 비밀번호 응답 제외
+	    result.remove("passwordHash");
+
+	    result.put("membershipUser", membershipUser);
+
+	    response.getWriter().write(
+	            objectMapper.writeValueAsString(result));
 	}
 	
 	

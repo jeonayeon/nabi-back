@@ -51,6 +51,7 @@ public class MembershipServiceImpl implements MembershipService {
         return membershipRepository
                 .findByIsUseTrueOrderByDurationMonthsAscMembershipIdAsc()
                 .stream()
+                .filter(plan -> FREE.equals(plan.getType()) || PREMIUM.equals(plan.getType()))
                 .map(Membership::toDto)
                 .collect(Collectors.toList());
     }
@@ -172,7 +173,7 @@ public class MembershipServiceImpl implements MembershipService {
                 .creditPeriodStart(credit == null
                         ? null : credit.getPeriodStart())
 
-                .creditPeriodEnd(credit == null
+                .creditPeriodEnd(!premium || credit == null
                         ? null : credit.getPeriodEnd())
 
                 .imageUploadLimit(
@@ -231,9 +232,7 @@ public class MembershipServiceImpl implements MembershipService {
                 .orElseThrow(() -> new IllegalStateException(
                         "등록되지 않은 정책입니다: " + featureCode));
 
-        return premium
-                ? policy.getPremiumLimit()
-                : policy.getFreeLimit();
+        return policy.getPremiumLimit();
     }
 
     // ========================================
@@ -275,31 +274,18 @@ public class MembershipServiceImpl implements MembershipService {
                  "다음 결제가 예정된 이용권만 변경할 수 있습니다.");
         }
 
-        // 변경할 이용권 조회
-        Membership next = membershipRepository
-             .findById(nextMembershipId)
-             .orElseThrow(() -> new ResponseStatusException(
-                     HttpStatus.NOT_FOUND,
-                     "존재하지 않는 이용권입니다."));
-
-        // 사용 가능한 프리미엄 이용권만 선택 가능
-        if (!PREMIUM.equals(next.getType())
-             || !Boolean.TRUE.equals(next.getIsUse())) {
-
-            throw new ResponseStatusException(
-                 HttpStatus.BAD_REQUEST,
-                 "변경할 수 없는 이용권입니다.");
-        }
-
-        // 현재 이용권과 동일한 경우 변경 예약 취소
-        if (current.getMembership().getMembershipId()
-             .equals(nextMembershipId)) {
-
+        // 현재 이용권 ID는 이미 저장된 변경 예약을 취소할 때만 사용한다.
+        if (current.getMembership().getMembershipId().equals(nextMembershipId)) {
+            if (current.getNextMembership() == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "취소할 변경 예약이 없습니다.");
+            }
             current.setNextMembership(null);
-
         } else {
-
-            // 다음 결제일부터 적용할 이용권 등록
+            Membership next = membershipRepository.findById(nextMembershipId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                            "존재하지 않는 이용권입니다."));
+            PremiumPlan.validate(next, membershipRepository);
             current.setNextMembership(next);
         }
 

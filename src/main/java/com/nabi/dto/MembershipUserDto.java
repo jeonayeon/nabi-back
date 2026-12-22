@@ -36,6 +36,8 @@ public class MembershipUserDto {
 	// 추가
 	private String memberName;
 	private Integer membershipPrice;
+	private String membershipType;
+	private Boolean tossTest;
 
 	public MembershipUser toEntity() {
 		return MembershipUser.builder()

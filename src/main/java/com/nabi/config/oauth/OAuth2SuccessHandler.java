@@ -33,33 +33,51 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 	
 	
 	@Override
-	public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
-										Authentication authentication) throws IOException, ServletException {
-		
-		// 1. 신분증에서 username 꺼내서 refreshToken만 제작
-		PrincipalDetails principalDetails = (PrincipalDetails)authentication.getPrincipal();
-		JWTToken jwtToken = new JWTToken();
-		
-		String refreshToken = jwtToken.makeRefreshToken(principalDetails.getUsername());
-		
-		
-		
-		// 2. 1분짜리 임시 refreshToken인 "temp_token"을 쿠키에 담기
-		ResponseCookie tempTokenCookie = ResponseCookie.from("temp_token", refreshToken)
-				.httpOnly(true)
-				.secure(true)
-				.path("/")
-				.sameSite("None")
-				.maxAge(60000) // 1분
-				.build();
-		
-		response.addHeader("Set-Cookie", tempTokenCookie.toString());
-		
-		
-		
-		// 3. 쿠키 세팅 후 React 페이지로 리다이렉트
-		String targetUrl = UriComponentsBuilder.fromUriString(reactUri).build().toString();
-		getRedirectStrategy().sendRedirect(request, response, targetUrl); 
+	public void onAuthenticationSuccess(
+	        HttpServletRequest request,
+	        HttpServletResponse response,
+	        Authentication authentication)
+	        throws IOException, ServletException {
+
+	    PrincipalDetails principalDetails =
+	            (PrincipalDetails) authentication.getPrincipal();
+
+	    // 탈퇴 및 비활성 회원 토큰 발급 차단
+	    if (!"ACTIVE".equals(principalDetails.getMember().getStatus())
+	            || principalDetails.getMember().getWithdrawnAt() != null) {
+
+	        response.sendError(
+	                HttpServletResponse.SC_UNAUTHORIZED,
+	                "사용할 수 없는 회원 계정입니다.");
+	        return;
+	    }
+
+	    JWTToken jwtToken = new JWTToken();
+
+	    // 소셜 로그인 전용 임시 토큰 생성
+	    String tempToken = jwtToken.makeTempToken(
+	            principalDetails.getUsername(),
+	            principalDetails.getMember().getMemberId());
+
+	    ResponseCookie tempTokenCookie =
+	            ResponseCookie.from("temp_token", tempToken)
+	                    .httpOnly(true)
+	                    .secure(true)
+	                    .path("/")
+	                    .sameSite("None")
+	                    .maxAge(60)
+	                    .build();
+
+	    response.addHeader(
+	            "Set-Cookie", tempTokenCookie.toString());
+
+	    String targetUrl = UriComponentsBuilder
+	            .fromUriString(reactUri)
+	            .build()
+	            .toString();
+
+	    getRedirectStrategy().sendRedirect(
+	            request, response, targetUrl);
 	}
 
 }
