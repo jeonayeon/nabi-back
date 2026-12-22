@@ -82,6 +82,11 @@ public class RecordController {
 					gradeAiURL + "/record/parse",
 					new HttpEntity<>(body, headers));
 			
+			// [학생부 인식 오류] 추가: 파이썬이 {"error": "..."}를 돌려주면 items가 없어서 아래에서 NPE 났음 → 이유를 남기고 실패 처리
+			if(result == null || !(result.get("items") instanceof List)) {
+				throw new Exception("학생부 인식 실패: " + (result == null ? "응답 없음" : result.get("error")));
+			}
+
 			// 4. json 항목 → RecordItemDto 목록으로 변경
 			List<RecordItemDto> items = new ArrayList<>();
 			for(Map<String, Object> m : (List<Map<String, Object>>) result.get("items")) {

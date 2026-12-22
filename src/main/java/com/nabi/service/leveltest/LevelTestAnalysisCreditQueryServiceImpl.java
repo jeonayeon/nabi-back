@@ -48,18 +48,8 @@ public class LevelTestAnalysisCreditQueryServiceImpl
         }
 
 
-        // 2. 기존 AI 분석 완료 이력 확인
-        boolean hasCompletedAnalysis =
-                sessionRepository
-                    .existsByMember_MemberIdAndStatusAndCompletedAtIsNotNull(
-                            memberId,
-                            "COMPLETED"
-                    );
-
-
-        // 3. 최초 무료 분석 여부
-        boolean firstAnalysisFree =
-                !hasCompletedAnalysis;
+        // 2~3. 최초 분석도 크레딧을 차감한다 (무료 분석 없음)
+        boolean firstAnalysisFree = false;
 
 
         // 4. 회원의 AI 분석 진행 여부
