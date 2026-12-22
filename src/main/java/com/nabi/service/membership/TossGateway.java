@@ -47,12 +47,21 @@ public class TossGateway {
 
     public boolean enabled(Long member) {
         try {
-            return member != null && "TEST".equals(env.getProperty("payment.toss.mode"))
+            String allowedMembers =
+                    env.getProperty("TOSS_TEST_MEMBER_IDS", "").trim();
+
+            return member != null
+                    && "TEST".equals(env.getProperty("payment.toss.mode"))
                     && HOST.equals(env.getProperty("payment.toss.base-url"))
-                    && secret().matches("test_sk_[a-zA-Z0-9_-]{12,}") && !secret().contains("live_")
+                    && secret().matches("test_sk_[a-zA-Z0-9_-]{12,}")
+                    && !secret().contains("live_")
                     && key().length == 32
-                    && Arrays.stream(env.getProperty("TOSS_TEST_MEMBER_IDS", "").split(","))
-                        .anyMatch(id -> member.toString().equals(id.trim()));
+                    && (
+                        "ALL".equalsIgnoreCase(allowedMembers)
+                        || Arrays.stream(allowedMembers.split(","))
+                            .anyMatch(id -> member.toString().equals(id.trim()))
+                    );
+
         } catch (RuntimeException invalid) {
             return false;
         }
