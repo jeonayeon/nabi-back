@@ -78,8 +78,8 @@ public class PrincipalDetails implements UserDetails, OAuth2User {
 	}
 
 	@Override
-	public boolean isAccountNonLocked() {  // 계정이 잠겨있지 않는가?
-		return true;
+	public boolean isAccountNonLocked() {  // SUSPENDED 상태면 잠김 처리 → 로그인 차단
+		return !"SUSPENDED".equals(member.getStatus());
 	}
 
 	@Override

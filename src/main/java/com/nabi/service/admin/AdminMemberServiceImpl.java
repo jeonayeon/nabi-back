@@ -8,16 +8,16 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import com.nabi.dto.MemberDto;
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.UsageDto;
 import com.nabi.entity.Member;
-import com.nabi.entity.Notification;
 import com.nabi.repository.ConsultRepository;
 import com.nabi.repository.JokboRepository;
 import com.nabi.repository.MemberRepository;
-import com.nabi.repository.NotificationRepository;
 import com.nabi.repository.PlanRepository;
 import com.nabi.repository.ProblemSubmissionRepository;
 import com.nabi.repository.admin.AdminMemberRepository;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.PageInfo;
 
 
@@ -43,7 +43,7 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 	private JokboRepository jokboRepository;
 
 	@Autowired
-	private NotificationRepository notificationRepository;
+	private MemberService memberService;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -106,17 +106,16 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 		member.setSuspendedReason(reason);
 		memberRepository.save(member);
 
-		// 정지 알림
-		Notification noti = Notification.builder()
-			.member(member)
-			.category("ACCOUNT")
-			.title("이용 정지 안내")
-			.content("회원님의 계정이 이용 정지되었습니다. 사유: " + reason)
-			.isRead(false)
-			.sentAt(LocalDateTime.now())
-			.status("SENT")
-			.build();
-		notificationRepository.save(noti);
+		// 정지 알림 (FCM 푸시 + DB 저장)
+		try {
+			NotificationDto notiDto = new NotificationDto();
+			notiDto.setMemberId(memberId);
+			notiDto.setTitle("이용 정지 안내");
+			notiDto.setContent("회원님의 계정이 이용 정지되었습니다. 사유: " + reason);
+			notiDto.setCategory("ACCOUNT");
+			notiDto.setSentAt(LocalDateTime.now());
+			memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
 		
 		return memberId;
 	}
@@ -131,17 +130,16 @@ public class AdminMemberServiceImpl implements AdminMemberService {
 		member.setSuspendedReason(null);
 		memberRepository.save(member);
 
-		// 정지 해제 알림
-		Notification noti = Notification.builder()
-			.member(member)
-			.category("ACCOUNT")
-			.title("이용 정지 해제 안내")
-			.content("회원님의 계정 이용 정지가 해제되었습니다. 정상적으로 서비스를 이용하실 수 있습니다.")
-			.isRead(false)
-			.sentAt(LocalDateTime.now())
-			.status("SENT")
-			.build();
-		notificationRepository.save(noti);
+		// 정지 해제 알림 (FCM 푸시 + DB 저장)
+		try {
+			NotificationDto notiDto = new NotificationDto();
+			notiDto.setMemberId(memberId);
+			notiDto.setTitle("이용 정지 해제 안내");
+			notiDto.setContent("회원님의 계정 이용 정지가 해제되었습니다. 정상적으로 서비스를 이용하실 수 있습니다.");
+			notiDto.setCategory("ACCOUNT");
+			notiDto.setSentAt(LocalDateTime.now());
+			memberService.firebaseSendMessage(notiDto);
+		} catch (Exception e) { e.printStackTrace(); }
 		
 		return memberId;
 	}

@@ -79,7 +79,7 @@ public class AdminInquiryServiceImpl implements AdminInquiryService {
 			notiDto.setMemberId(inquiry.getMember().getMemberId());
 			notiDto.setTitle("문의 답변 완료");
 			notiDto.setContent("문의하신 내용에 답변이 등록되었습니다.");
-			notiDto.setCategory("ANSWERED");
+			notiDto.setCategory("INQUIRY");
 			notiDto.setSentAt(LocalDateTime.now());
 			notiDto.setLinkUrl("/mypage/inquiry?inquiryId=" + inquiry.getInquiryId());
 			memberService.firebaseSendMessage(notiDto);

@@ -7,12 +7,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import com.nabi.dto.NotificationDto;
 import com.nabi.dto.QuestionDto;
-import com.nabi.entity.Notification;
 import com.nabi.entity.Question;
-import com.nabi.repository.NotificationRepository;
 import com.nabi.repository.QuestionRepository;
 import com.nabi.repository.admin.AdminQuestionRepository;
+import com.nabi.service.auth.MemberService;
 import com.nabi.util.PageInfo;
 
 
@@ -27,7 +27,7 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
 	private AdminQuestionRepository adminQuestionRepository;
 
 	@Autowired
-	private NotificationRepository notificationRepository;
+	private MemberService memberService;
 	
 	private static final int PAGE_SIZE = 10;
 	
@@ -72,19 +72,18 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
 		question.setRejectReason(rejectReason);
 		questionRepository.save(question);
 
-		// 문제 보유 회원에게 반려 알림
+		// 문제 보유 회원에게 반려 알림 (FCM 푸시 + DB 저장)
 		if (question.getOwnerMember() != null) {
-			Notification noti = Notification.builder()
-				.member(question.getOwnerMember())
-				.category("QUESTION")
-				.title("문제 검수 반려")
-				.content("등록하신 문제 [" + question.getTitle() + "]이(가) 반려되었습니다. 사유: " + rejectReason)
-				.linkUrl("/mypage/questions")
-				.isRead(false)
-				.sentAt(LocalDateTime.now())
-				.status("SENT")
-				.build();
-			notificationRepository.save(noti);
+			try {
+				NotificationDto notiDto = new NotificationDto();
+				notiDto.setMemberId(question.getOwnerMember().getMemberId());
+				notiDto.setTitle("문제 검수 반려");
+				notiDto.setContent("등록하신 문제 [" + question.getTitle() + "]이(가) 반려되었습니다. 사유: " + rejectReason);
+				notiDto.setCategory("QUESTION");
+				notiDto.setSentAt(LocalDateTime.now());
+				notiDto.setLinkUrl("/mypage/questions");
+				memberService.firebaseSendMessage(notiDto);
+			} catch (Exception e) { e.printStackTrace(); }
 		}
 		
 		return question.getQuestionId();
@@ -100,19 +99,18 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
 		question.setReviewStatus("APPROVE");
 		questionRepository.save(question);
 
-		// 문제 보유 회원에게 승인 알림
+		// 문제 보유 회원에게 승인 알림 (FCM 푸시 + DB 저장)
 		if (question.getOwnerMember() != null) {
-			Notification noti = Notification.builder()
-				.member(question.getOwnerMember())
-				.category("QUESTION")
-				.title("문제 검수 승인")
-				.content("등록하신 문제 [" + question.getTitle() + "]이(가) 승인되었습니다.")
-				.linkUrl("/mypage/questions")
-				.isRead(false)
-				.sentAt(LocalDateTime.now())
-				.status("SENT")
-				.build();
-			notificationRepository.save(noti);
+			try {
+				NotificationDto notiDto = new NotificationDto();
+				notiDto.setMemberId(question.getOwnerMember().getMemberId());
+				notiDto.setTitle("문제 검수 승인");
+				notiDto.setContent("등록하신 문제 [" + question.getTitle() + "]이(가) 승인되었습니다.");
+				notiDto.setCategory("QUESTION");
+				notiDto.setSentAt(LocalDateTime.now());
+				notiDto.setLinkUrl("/mypage/questions");
+				memberService.firebaseSendMessage(notiDto);
+			} catch (Exception e) { e.printStackTrace(); }
 		}
 		
 		return question.getQuestionId();

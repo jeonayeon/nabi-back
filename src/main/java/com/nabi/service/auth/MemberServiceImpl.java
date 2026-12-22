@@ -44,11 +44,15 @@ public class MemberServiceImpl implements MemberService {
 
 	// 알림 카테고리 → 설정 그룹 매핑 (프론트의 CATEGORY_GROUP과 동일하게 맞춰야 함)
 	// 알림 설정은 그룹 단위(study/payment/inquiry/notice)로 저장되므로 매핑 필요
-	private static final Map<String, String> CATEGORY_TO_GROUP = Map.of(
-			"PLAN", "study", "AI", "study", "JOKBO", "study", "CONSULT", "study",
-			"PAYMENT", "payment",
-			"REPORT", "inquiry", "CERT", "inquiry",
-			"NOTICE", "notice", "SYSTEM", "notice"
+	private static final Map<String, String> CATEGORY_TO_GROUP = Map.ofEntries(
+			Map.entry("PLAN", "study"), Map.entry("AI", "study"),
+			Map.entry("JOKBO", "study"), Map.entry("CONSULT", "study"),
+			Map.entry("QUESTION", "study"),       // 문제DB 검수 알림
+			Map.entry("PAYMENT", "payment"),
+			Map.entry("REPORT", "inquiry"), Map.entry("CERT", "inquiry"),
+			Map.entry("INQUIRY", "inquiry"),       // 문의 답변 알림
+			Map.entry("ACCOUNT", "inquiry"),       // 계정 정지/해제 알림
+			Map.entry("NOTICE", "notice"), Map.entry("SYSTEM", "notice")
 	);
 
 	// JSON 문자열 ↔ Map 변환용 (Member.notificationSettings 가 JSON 문자열로 저장됨)

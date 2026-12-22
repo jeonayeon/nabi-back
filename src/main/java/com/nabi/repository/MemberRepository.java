@@ -23,6 +23,9 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     // 이름 및 이메일로 회원 조회
     Optional<Member> findByNameAndEmail(String name, String email);
 
+    // 이메일로 회원 조회 (소셜 계정 연동용)
+    Optional<Member> findByEmail(String email);
+
     // 소셜 로그인 회원 조회
     Optional<Member> findByProviderAndProviderId(
             String provider, String providerId);
