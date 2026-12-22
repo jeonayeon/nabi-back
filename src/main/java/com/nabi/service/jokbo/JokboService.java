@@ -50,7 +50,7 @@ public interface JokboService {
 
 	// 족보 답지 이미지 - PDF 정답 페이지와 같은 모양 (산 사람 · 올린 사람만)
 	byte[] answerImage(Long memberId, Long jokboId) throws Exception;
-	
+
 	// 자동 경향 분석 - 승인됐지만 아직 분석 안된 족보들
 	List<Long> unanalyzedIds() throws Exception;
 }

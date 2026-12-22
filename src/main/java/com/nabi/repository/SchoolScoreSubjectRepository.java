@@ -15,6 +15,12 @@ public interface SchoolScoreSubjectRepository extends JpaRepository<SchoolScoreS
 	@Query("select sum(s.rankGrade * s.credit) * 1.0 / sum(s.credit) from SchoolScoreSubject s "
 			+ "where s.member.memberId = :memberId and s.rankGrade is not null and s.credit is not null")
 	Double naesinTotalAvg(@Param("memberId") Long memberId);
+
+	// 과목별 평균 계산용 - 등급 · 학점이 다 있는 내신 과목 성적
+	// (과목 코드가 비어 있는 성적이 많아서, 국영수 구분은 서비스에서 과목 이름으로 함)
+	@Query("select s from SchoolScoreSubject s "
+			+ "where s.member.memberId = :memberId and s.rankGrade is not null and s.credit is not null")
+	List<SchoolScoreSubject> findGradedSubjects(@Param("memberId") Long memberId);
 	
 	// 상세 보기
 	List<SchoolScoreSubject> findBySchoolScore_ScoreId(Long scoreId);
@@ -41,4 +47,7 @@ public interface SchoolScoreSubjectRepository extends JpaRepository<SchoolScoreS
 	List<SchoolScoreSubject> findGradeAnalysisSubjects(
 	    @Param("memberId") Long memberId
 	);
+
+	// [통계 상세] 추가: 합격자 여러 명의 과목 성적 - 과목군 평균 · 선택과목 비교용
+	List<SchoolScoreSubject> findByMember_MemberIdIn(java.util.Collection<Long> memberIds);
 }

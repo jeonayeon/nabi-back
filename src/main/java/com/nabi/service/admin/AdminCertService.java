@@ -18,4 +18,7 @@ public interface AdminCertService {
 	Long certApprove(Long proofId) throws Exception;
 	Long certReject(Long proofId, String rejectReason) throws Exception;
 
+	// 카운트 — 검증 대기, 쿠폰 미지급
+	long countByVerificationStatus(String status);
+	long countByCouponStatus(String status);
 }

@@ -22,7 +22,7 @@ public interface AiCallLogRepository extends JpaRepository<AiCallLog, Long> {
 	List<Object[]> countByDay();
 	
 	List<AiCallLog> findTop3ByStatusOrderByCreatedAtDesc(String status);
-	
-	
-	
+
+	// 대시보드 처리 대기 건수
+	long countByStatus(String status);
 }

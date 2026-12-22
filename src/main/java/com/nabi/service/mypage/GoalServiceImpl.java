@@ -151,5 +151,48 @@ public class GoalServiceImpl implements GoalService {
 			goal.setUniv(univ);
 		}
 	}
+	
+	// [목표 별] 추가: 학교 · 학과 하나만 목표에 넣거나 뺌
+	//   목표 저장(saveGoal)은 칩 + 학교 목록을 통째로 덮어써서, 상담 화면에서 쓰면 칩이 날아갈 수 있음 → 따로 만듦
+	//   같은 학교인지는 띄어쓰기만 빼고 비교 (로드맵의 "내 목표" 표시와 같은 방법)
+	@Override
+	public boolean toggleUniv(Long memberId, String univ, String major) throws Exception {
+		if(univ == null || univ.trim().isEmpty()) throw new Exception("학교 이름이 없어요");
+		com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+		
+		// ① 지금 목표 학교 목록 꺼내기 (목표가 아예 없으면 빈 목록)
+		Goal goal = goalRepository.findById(memberId).orElse(null);
+		List<java.util.Map<String, String>> list = new ArrayList<>();
+		if(goal != null && goal.getUniv() != null)
+			list = om.readValue(goal.getUniv(),
+					new com.fasterxml.jackson.core.type.TypeReference<List<java.util.Map<String, String>>>() {});
+		
+		// ② 있으면 빼고, 없으면 넣기
+		boolean removed = list.removeIf(g -> sameName(g.get("univ"), univ) && sameName(g.get("major"), major));
+		if(!removed) {
+			java.util.Map<String, String> one = new java.util.LinkedHashMap<>();
+			one.put("univ", univ);
+			one.put("major", major);
+			list.add(one);
+		}
+		String json = om.writeValueAsString(list);
+		
+		// ③ 저장 - 목표가 처음이면 칩은 빈 배열로 새로 만들고, 있으면 학교 목록만 바꿈
+		if(goal == null) {
+			goalRepository.save(GoalDto.builder()
+					.memberId(memberId).tracks("[]").fields("[]").univ(json)
+					.build().toEntity());
+		} else {
+			goal.setUniv(json); // 트랜잭션 끝나면 JPA가 UPDATE
+		}
+		return !removed; // true = 이제 목표임
+	}
+	
+	// [목표 별] 띄어쓰기만 빼고 같은 이름인지 (둘 다 비었으면 같음 - 학과 없이 학교만 담은 경우)
+	private boolean sameName(String a, String b) {
+		String x = a == null ? "" : a.replace(" ", "");
+		String y = b == null ? "" : b.replace(" ", "");
+		return x.equals(y);
+	}
 
 }

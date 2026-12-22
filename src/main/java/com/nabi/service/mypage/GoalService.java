@@ -14,4 +14,8 @@ public interface GoalService {
 	GoalDto getGoal(Long memberId) throws Exception;
 	// 목표 저장 - 있으면 수정, 없으면 새로 추가 (칩 + 목표 학교 통째로)
 	void saveGoal(Long memberId, GoalDto goalDto) throws Exception;
+	
+	// [목표 별] 추가: 상담 판정 표의 별 버튼 - 학교 · 학과 하나를 목표에 넣거나 뺌
+	//   이미 목표면 빼고(false), 아니면 맨 뒤에 넣음(true). 칩(전형 · 계열) · 진로는 안 건드림
+	boolean toggleUniv(Long memberId, String univ, String major) throws Exception;
 }

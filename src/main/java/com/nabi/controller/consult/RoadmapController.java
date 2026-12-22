@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.nabi.auth.PrincipalDetails;
+import com.nabi.service.consult.ConsultCreditService;
 import com.nabi.service.consult.RoadmapService;
 
 @RestController
@@ -89,6 +90,9 @@ public class RoadmapController {
 			for(Object o : (List<?>) body.get("consultIds"))
 				consultIds.add(Long.valueOf(o.toString()));			
 			return ResponseEntity.ok(roadmapService.makeRoadmap(memberId, type, consultIds));
+		} catch(ConsultCreditService.CreditException e) {
+			// [입시 크레딧] 크레딧 부족(409) · 사용 불가(403) → {status, error, message} (다른 크레딧 기능과 같은 모양)
+			return ResponseEntity.status(e.getStatus()).body(ConsultCreditService.errorBody(e));
 		} catch(Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(e.getMessage());
