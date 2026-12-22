@@ -179,37 +179,25 @@ public class LevelTestAnalysisTransactionService {
 	        );
 	    }
 	
-	    // 1-8. 기존 AI 분석 완료 이력 확인
-	    boolean hasCompletedAnalysis =
-	            sessionRepository
-	                    .existsByMember_MemberIdAndStatusAndCompletedAtIsNotNull(
-	                            memberId,
-	                            "COMPLETED"
-	                    );
 	
 	    // 1-9. DB 채점 데이터로 분석 요청 구성
 	    LevelTestAnalysisRequestDto request =
 	            buildAnalysisRequest(session, memberId);
 	
-	    // 1-10. 최초 무료 분석 여부에 따른 크레딧 처리
-	    String creditRequestKey = null;
+	    // 1-10. 크레딧 처리 (첫 분석부터 정책 비용 선차감, 실패 시 환불)
+	    String creditRequestKey =
+	            "LEVEL_TEST:"
+	            + sessionId
+	            + ":"
+	            + UUID.randomUUID().toString();
 	
-	    if (hasCompletedAnalysis) {
-	
-	        creditRequestKey =
-	                "LEVEL_TEST:"
-	                + sessionId
-	                + ":"
-	                + UUID.randomUUID().toString();
-	
-	        // 두 번째 분석부터 15C 선차감
-	        creditUsageService.reserveInTransaction(
-	                memberId,
-	                "AI_LEVEL_TEST_ANALYSIS",
-	                1,
-	                creditRequestKey
-	        );
-	    }
+	    // 정책 비용(AI_LEVEL_TEST_ANALYSIS) 선차감
+	    creditUsageService.reserveInTransaction(
+	            memberId,
+	            "AI_LEVEL_TEST_ANALYSIS",
+	            1,
+	            creditRequestKey
+	    );
 	
 	    // 1-11. AI 분석 중 상태로 변경
 	    session.setStatus("ANALYZING");
