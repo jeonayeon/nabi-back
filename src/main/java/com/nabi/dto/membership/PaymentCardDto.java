@@ -14,6 +14,7 @@ import lombok.AllArgsConstructor;
 public class PaymentCardDto {
 
     private Long cardId;
+    private Boolean tossTest;
 
     // 카드사 또는 카드 이름
     private String cardName;

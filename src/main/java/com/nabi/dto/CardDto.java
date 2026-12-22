@@ -17,6 +17,8 @@ import lombok.NoArgsConstructor;
 public class CardDto {
 	private Long cardId;
 	private Long memberId;
+	@com.fasterxml.jackson.annotation.JsonIgnore
+	@lombok.ToString.Exclude
 	private String billingKeyEncrypted;
 	private String cardName;
 	private String last;

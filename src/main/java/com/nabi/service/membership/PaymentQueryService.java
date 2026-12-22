@@ -7,6 +7,8 @@ import com.nabi.dto.membership.PaymentHistoryResponseDto;
 
 public interface PaymentQueryService {
 
+    List<PaymentHistoryResponseDto> recentTestOrders();
+
     // 회원별 결제 내역 조회
     List<PaymentHistoryResponseDto> getPaymentHistory(
             Long memberId);

@@ -19,10 +19,10 @@ import com.nabi.entity.CreditHistory;
 import com.nabi.entity.FeaturePolicy;
 
 import com.nabi.repository.MemberRepository;
-import com.nabi.repository.MembershipUserRepository;
 import com.nabi.repository.CreditHistoryRepository;
 import com.nabi.repository.FeaturePolicyRepository;
 
+import com.nabi.repository.MembershipHistoryRepository;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -34,8 +34,7 @@ public class CreditUsageServiceImpl
 
     private final MemberRepository memberRepository;
 
-    private final MembershipUserRepository
-            membershipUserRepository;
+    private final MembershipHistoryRepository payments;
 
     private final CreditHistoryRepository
             creditHistoryRepository;
@@ -123,16 +122,7 @@ public class CreditUsageServiceImpl
                     "AI 크레딧 정책이 아닙니다.");
         }
 
-        // 무료 / 프리미엄 회원 확인
-        boolean premium =
-                isPremiumMember(
-                        memberId,
-                        now);
-
-        // 기능 사용 가능 여부 확인
-        validateFeaturePolicy(
-                policy,
-                premium);
+        validateFeaturePolicy(policy);
 
         // 사용 단위 검증
         validateQuantity(
@@ -167,6 +157,12 @@ public class CreditUsageServiceImpl
                     "요청한 크레딧 사용량이 너무 큽니다.");
         }
 
+        // 전액 취소 검증과 PG 결과 반영 사이에 미사용 상태가 바뀌지 않도록 한다.
+        if (payments.existsByMember_MemberIdAndPayTypeAndTypeAndStatus(
+                memberId, "TOSS_TEST", "REFUND", "PENDING")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 취소 결과를 확인 중입니다.");
+        }
+
         // 현재 크레딧 조회 및 필요 시 지급·갱신
         CreditBalance credit =
                 creditService.ensureCurrentCredit(
@@ -176,13 +172,7 @@ public class CreditUsageServiceImpl
         // 크레딧 잔액 부족 확인
         if (credit.getBalance() < requiredCredits) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "AI 크레딧이 부족합니다. 남은 크레딧: "
-                    + credit.getBalance()
-                    + "C, 필요한 크레딧: "
-                    + requiredCredits
-                    + "C");
+            throw new com.nabi.service.plan.PlanCreditException(requiredCredits, credit.getBalance());
         }
 
         // 크레딧 선차감
@@ -479,46 +469,13 @@ public class CreditUsageServiceImpl
     // 6. 프리미엄 회원 확인
     // ========================================
 
-    private boolean isPremiumMember(
-            Long memberId,
-            LocalDateTime now) {
-
-        return membershipUserRepository
-
-                .findByMember_MemberIdOrderByMembershipUserIdDesc(
-                        memberId)
-
-                .stream()
-
-                .anyMatch(item ->
-
-                        item.getMembership() != null
-
-                        && "PREMIUM".equals(
-                                item.getMembership()
-                                        .getType())
-
-                        && "SUCCESS".equals(
-                                item.getStatus())
-
-                        && item.getStartAt() != null
-
-                        && item.getEndAt() != null
-
-                        && !item.getStartAt()
-                                .isAfter(now)
-
-                        && item.getEndAt()
-                                .isAfter(now));
-    }
 
     // ========================================
     // 7. AI 기능 사용 정책 검증
     // ========================================
 
     private void validateFeaturePolicy(
-            FeaturePolicy policy,
-            boolean premium) {
+            FeaturePolicy policy) {
 
         if (!Boolean.TRUE.equals(
                 policy.getIsEnabled())) {
@@ -528,20 +485,6 @@ public class CreditUsageServiceImpl
                     "현재 사용할 수 없는 AI 기능입니다.");
         }
 
-        boolean enabled = premium
-
-                ? Boolean.TRUE.equals(
-                        policy.getPremiumEnabled())
-
-                : Boolean.TRUE.equals(
-                        policy.getFreeEnabled());
-
-        if (!enabled) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "현재 이용권에서는 사용할 수 없는 AI 기능입니다.");
-        }
     }
 
     // ========================================

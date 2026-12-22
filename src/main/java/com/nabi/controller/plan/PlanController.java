@@ -76,7 +76,7 @@ public class PlanController {
 			out.put("created", created);
 			return ResponseEntity.ok(out);
 		} catch (PlanCreditException e) {
-			return e.toResponse();
+			throw e;
 		} catch (Exception e) {
 			e.printStackTrace();
 			return ResponseEntity.badRequest().body(null);

@@ -52,6 +52,9 @@ public class CreditBalance {
 	@Column(name = "balance", nullable = false)
 	private Integer balance;
 
+	@Column(name = "free_wallet")
+	private Boolean freeWallet;
+
 	@UpdateTimestamp
 	@Column(name = "updated_at", nullable = false)
 	private LocalDateTime updatedAt;

@@ -27,4 +27,7 @@ public interface RecordItemRepository extends JpaRepository<RecordItem, Long> {
 	// 직접 추가한 항목 중 같은 탭, 구분, 학년인 것 지우기
 	void deleteByMember_MemberIdAndRecordFileIsNullAndTabAndAreaAndGradePeriod(
 			Long memberId, String tab, String area, String gradePeriod);
+
+	// [통계 상세] 추가: 합격자 여러 명의 학생부 항목 - 영역별 개수 비교용
+	List<RecordItem> findByMember_MemberIdIn(java.util.Collection<Long> memberIds);
 }

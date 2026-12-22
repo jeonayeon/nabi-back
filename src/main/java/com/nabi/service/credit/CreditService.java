@@ -6,9 +6,11 @@ import com.nabi.entity.CreditBalance;
 
 public interface CreditService {
 
-    // 현재 크레딧 조회 및 필요 시 최초 지급·갱신
+    // 최초 가입 및 재가입 크레딧 지갑 생성
+    void grantSignupCredit(Long memberId, boolean firstSignup);
+
+    // 현재 크레딧 조회 및 필요 시 갱신
     CreditBalance ensureCurrentCredit(
             Long memberId,
             LocalDateTime now);
-
 }

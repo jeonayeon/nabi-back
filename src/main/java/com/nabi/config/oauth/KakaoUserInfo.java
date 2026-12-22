@@ -59,7 +59,27 @@ public class KakaoUserInfo implements OAuth2UserInfo {
 
 	@Override
 	public String getEmail() {
-		return null;
+
+	    Object account = attributes.get("kakao_account");
+
+	    if (!(account instanceof Map)) {
+	        return null;
+	    }
+
+	    Map<?, ?> kakaoAccount = (Map<?, ?>) account;
+
+	    // 유효하고 인증된 이메일만 사용
+	    if (!Boolean.TRUE.equals(kakaoAccount.get("is_email_valid"))
+	            || !Boolean.TRUE.equals(
+	                    kakaoAccount.get("is_email_verified"))) {
+	        return null;
+	    }
+
+	    Object email = kakaoAccount.get("email");
+
+	    return email instanceof String
+	            ? (String) email
+	            : null;
 	}
 
 	@Override

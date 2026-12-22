@@ -15,5 +15,5 @@ public interface MembershipRepository extends JpaRepository<Membership, Long> {
     // 회원 등급 및 이용 기간에 해당하는 요금제 조회
     Optional<Membership> findByTypeAndDurationMonthsAndIsUseTrue(
             String type, Integer durationMonths);
-
+    
 }

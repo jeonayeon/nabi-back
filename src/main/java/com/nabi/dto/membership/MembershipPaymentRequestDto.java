@@ -13,6 +13,7 @@ public class MembershipPaymentRequestDto {
 
     // 선택한 요금제 ID
     private Long membershipId;
+    private Long cardId;
 
     // 사용자가 확인한 결제 금액
     private Integer amount;

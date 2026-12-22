@@ -43,7 +43,7 @@ public class MembershipHistory {
 	private Member member;
 
 	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "membership_user_id", nullable = false)
+	@JoinColumn(name = "membership_user_id")
 	private MembershipUser membershipUser;
 
 	@ManyToOne(fetch = FetchType.LAZY)

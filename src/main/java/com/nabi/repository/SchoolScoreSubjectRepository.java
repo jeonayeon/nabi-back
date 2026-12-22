@@ -47,4 +47,7 @@ public interface SchoolScoreSubjectRepository extends JpaRepository<SchoolScoreS
 	List<SchoolScoreSubject> findGradeAnalysisSubjects(
 	    @Param("memberId") Long memberId
 	);
+
+	// [통계 상세] 추가: 합격자 여러 명의 과목 성적 - 과목군 평균 · 선택과목 비교용
+	List<SchoolScoreSubject> findByMember_MemberIdIn(java.util.Collection<Long> memberIds);
 }

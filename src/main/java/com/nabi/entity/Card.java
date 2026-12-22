@@ -43,7 +43,12 @@ public class Card {
 	private Member member;
 
 	@Column(name = "billing_key_encrypted", nullable = false, columnDefinition = "TEXT")
-	private String billingKeyEncrypted;
+	@com.fasterxml.jackson.annotation.JsonIgnore
+    private String billingKeyEncrypted;
+
+    public boolean isTossTest() {
+        return billingKeyEncrypted != null && billingKeyEncrypted.startsWith("toss-test:v1:");
+    }
 
 	@Column(name = "card_name", length = 50, nullable = false)
 	private String cardName;

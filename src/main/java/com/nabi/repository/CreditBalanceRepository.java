@@ -10,6 +10,8 @@ import com.nabi.entity.CreditBalance;
 
 public interface CreditBalanceRepository extends JpaRepository<CreditBalance, Long> {
 
+    Optional<CreditBalance> findByMember_MemberIdAndFreeWalletTrue(Long memberId);
+
     // 회원별 크레딧 지급 이력 조회
     List<CreditBalance> findByMember_MemberIdOrderByPeriodStartDesc(
             Long memberId);

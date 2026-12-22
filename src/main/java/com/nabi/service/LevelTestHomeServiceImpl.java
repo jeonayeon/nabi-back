@@ -704,6 +704,8 @@ public class LevelTestHomeServiceImpl
                 .success(true)
                 .hasInProgressTest(active != null)
                 .inProgressTest(active)
+                .submittedCount(sessionRepository.countByMember_MemberIdAndStatusIn(
+                        memberId, List.of("SUBMITTED", "ANALYZING", "COMPLETED")))
                 .hasPendingAnalysis(sessionRepository.existsByMember_MemberIdAndStatus(
                         memberId, "ANALYZING"))
                 .completedCount(sessionRepository.countByMember_MemberIdAndStatusAndCompletedAtIsNotNull(

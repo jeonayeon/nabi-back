@@ -14,4 +14,6 @@ public interface CreditHistoryRepository extends JpaRepository<CreditHistory, Lo
     // 이벤트별 크레딧 이력 조회
     Optional<CreditHistory> findByEventKey(String eventKey);
 
+
+    boolean existsByCreditBalance_CreditBalanceIdAndType(Long balanceId, String type);
 }

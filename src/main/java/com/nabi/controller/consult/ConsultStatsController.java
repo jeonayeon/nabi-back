@@ -3,6 +3,7 @@ package com.nabi.controller.consult;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Required;
@@ -14,6 +15,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -149,6 +151,55 @@ public class ConsultStatsController {
 		}
 	}		
 	
+	// [통계 상세] 추가: 표에서 고른 학과 · 전형 합격자와 나 비교 (과목군 · 선택과목 · 학생부)
+	@GetMapping("/consult/stats/detail")
+	public ResponseEntity<Object> statsDetail(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestParam("period") String period,
+			@RequestParam("univName") String univName,
+			@RequestParam("majorName") String majorName,
+			@RequestParam(name="admType", required = false) String admType) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(consultStatsService.statsDetail(memberId, period, univName, majorName, admType));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(e.getMessage());
+		}
+	}
+
+	// [통계 상세] 추가: 학과 합격자 학생부 키워드 (AI로 뽑아 record_keyword에 저장해 둔 것) + 내 키워드
+	@GetMapping("/consult/stats/keywords")
+	public ResponseEntity<Object> statsKeywords(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestParam("univName") String univName,
+			@RequestParam("majorName") String majorName,
+			@RequestParam(name="admType", required = false) String admType) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(consultStatsService.statsKeywords(memberId, univName, majorName, admType));
+		} catch(Exception e) {
+			e.printStackTrace();
+			return ResponseEntity.badRequest().body(e.getMessage());
+		}
+	}
+
+	// [통계 상세] 추가: 위 비교를 AI가 해석 - body: {period, univName, majorName, admType}
+	@PostMapping("/consult/stats/comment")
+	public ResponseEntity<Object> statsComment(
+			@AuthenticationPrincipal PrincipalDetails principal,
+			@RequestBody Map<String, String> body) {
+		try {
+			Long memberId = principal.getMember().getMemberId();
+			return ResponseEntity.ok(consultStatsService.statsComment(memberId, body.get("period"),
+					body.get("univName"), body.get("majorName"), body.get("admType")));
+		} catch(Exception e) {
+			e.printStackTrace();
+			// "합격자가 아직 적어서..." 그대로 화면에
+			return ResponseEntity.badRequest().body(e.getMessage());
+		}
+	}
+
 	// 통계 화면 처음 기준 (목표 화면 값)
 	@GetMapping("/consult/stats/goal")
 	public ResponseEntity<Object> statsGoal(

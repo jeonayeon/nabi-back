@@ -32,6 +32,7 @@ public class PlanCreditException extends RuntimeException {
 		body.put("message", getMessage());
 		body.put("required", required);
 		body.put("remaining", remaining);
+		body.put("shortfall", Math.max(0, required - remaining));
 		return body;
 	}
 

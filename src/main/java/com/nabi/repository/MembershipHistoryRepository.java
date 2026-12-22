@@ -22,4 +22,12 @@ public interface MembershipHistoryRepository
     Optional<MembershipHistory> findByHistoryIdAndMember_MemberId(
             Long historyId,
             Long memberId);
+
+    List<MembershipHistory> findByMember_MemberIdAndPayTypeAndStatus(
+            Long memberId, String payType, String status);
+
+    List<MembershipHistory> findTop100ByPayTypeOrderByHistoryIdDesc(String payType);
+
+    boolean existsByMember_MemberIdAndPayTypeAndTypeAndStatus(
+            Long memberId, String payType, String type, String status);
 }
