@@ -100,10 +100,6 @@ public class LevelTestServiceImpl implements LevelTestService {
     @Value("${level-test.pre-generated.enabled:false}")
     private boolean preGeneratedEnabled;
 
-    // 발표용 사전 생성 응시 세션 ID (삭제필요)
-    @Value("${level-test.pre-generated.session-id:0}")
-    private Long preGeneratedSessionId;
-
 
     // ========================================
     // 1. 레벨테스트 공통 정책
@@ -285,15 +281,12 @@ public class LevelTestServiceImpl implements LevelTestService {
             );
         }
         
-        // 발표용 사전 생성 문제 우선 사용 (삭제필요)
-        if (preGeneratedEnabled
-                && preGeneratedSessionId != null
-                && preGeneratedSessionId > 0) {
+        // 발표용 사전 생성 공용 문제 우선 사용 (삭제필요)
+        if (preGeneratedEnabled) {
 
             LevelTestStartResponseDto preGeneratedResult =
                     persistenceService.startPreGeneratedTest(
                             memberId,
-                            preGeneratedSessionId,
                             request
                     );
 
@@ -302,7 +295,8 @@ public class LevelTestServiceImpl implements LevelTestService {
             }
 
             log.info(
-                    "사전 생성 문제 조건 불일치: 기존 AI 생성 방식 사용"
+                    "공용 사전 생성 문제 조건 불일치 또는 문항 부족: "
+                    + "기존 AI 생성 방식 사용"
             );
         }//(삭제필요)
 
