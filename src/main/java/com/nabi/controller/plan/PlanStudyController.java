@@ -29,7 +29,7 @@ public class PlanStudyController {
 	@Autowired
 	private PlanMakeService planMakeService;
 
-	//ai제안 예제 5문제: 개념 화면의 [학습 시작] 뒤에 뒤에서 만든 것. 아직 만드는 중이면 기다린다. 정답·해설·힌트는 빼고 보낸다
+	//ai제안 예제 5문제: 개념 화면의 [학습 시작] 때 카드와 함께 만든 것. 아직 만드는 중이면 기다린다. 정답·해설·힌트는 빼고 보낸다
 	//409 {"error":"CONCEPT_FIRST"}: 아직 시작 안 함 → 화면이 개념 화면으로 보낸다
 	//409 {"error":"PROBLEMS_FAILED"}: 문제를 못 만들어 크레딧을 돌려줬다 → 화면이 다시 시작하게 안내한다
 	@PostMapping("/plan/study/problems")
