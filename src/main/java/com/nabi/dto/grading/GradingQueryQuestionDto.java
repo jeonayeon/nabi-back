@@ -43,6 +43,7 @@ public class GradingQueryQuestionDto {
     private Boolean answerVisible;
     private Boolean canRetry;
     private Integer retryCount;
+    private String latestRetryAnswer;
     private Integer maxRetryCount;
     
 	// ========================================

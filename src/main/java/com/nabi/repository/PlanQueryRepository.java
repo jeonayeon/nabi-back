@@ -129,7 +129,7 @@ public class PlanQueryRepository {
 		QPlan plan = QPlan.plan;
 		JPAUpdateClause update = jpaQueryFactory.update(study).set(study.checked, checked);
 		if (checked) {
-			update.set(study.checkedAt, LocalDateTime.now());   // 체크한 시각
+			update.set(study.checkedAt, study.checkedAt.coalesce(LocalDateTime.now()));   // 체크한 시각
 		} else {
 			update.setNull(study.checkedAt);                    // 해제하면 체크 시각도 지운다
 		}

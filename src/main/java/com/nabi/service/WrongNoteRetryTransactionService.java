@@ -308,6 +308,12 @@ public class WrongNoteRetryTransactionService {
         int retryCount = getRetryCount(note) + 1;
 
         note.setRetryCount(retryCount);
+        if (result != null) {
+            com.fasterxml.jackson.databind.node.ObjectNode snapshot =
+                    (com.fasterxml.jackson.databind.node.ObjectNode) parseSnapshot(note.getQuestionSnapshot());
+            snapshot.put("latestRetryAnswer", context.getStudentAnswer());
+            note.setQuestionSnapshot(snapshot.toString());
+        }
 
         // 3-6. 오답 해결 상태 변경
         if (isCorrect) {

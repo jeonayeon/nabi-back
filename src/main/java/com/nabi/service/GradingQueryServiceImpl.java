@@ -460,6 +460,10 @@ public class GradingQueryServiceImpl implements GradingQueryService {
                 .canRetry(canRetry)
 
                 // 실제 재풀이 횟수 반환
+                .latestRetryAnswer(wrongNote != null && retryCount > 0
+                        && wrongNote.getQuestionSnapshot() != null
+                        ? parseSnapshot(wrongNote.getQuestionSnapshot()).path("latestRetryAnswer").asText(null)
+                        : null)
                 .retryCount(retryCount)
                 .maxRetryCount(null)
 
