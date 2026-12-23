@@ -15,6 +15,8 @@ import lombok.Setter;
 @Builder
 public class SolutionHistoryItemDto {
 
+    private String origin;
+
     // 채점 결과 ID
     private Long resultId;
 

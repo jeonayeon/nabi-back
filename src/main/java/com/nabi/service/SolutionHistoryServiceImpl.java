@@ -93,7 +93,7 @@ public class SolutionHistoryServiceImpl
 
         // 1-5. 기존 학습 통계 Repository 재사용
         List<Object[]> rows =
-                gradingResultRepository.findLearningStatistics(
+                gradingResultRepository.solutionHistoryTotals(
                         memberId,
                         startDateTime,
                         endDateTime
@@ -105,8 +105,8 @@ public class SolutionHistoryServiceImpl
         // 1-6. 월간 풀이 문항 수 및 정답 수 집계
         for (Object[] row : rows) {
 
-            Long solved = toLong(row[1]);
-            Long correct = toLong(row[2]);
+            Long solved = toLong(row[0]);
+            Long correct = toLong(row[1]);
 
             solvedCount += solved == null ? 0L : solved;
             correctCount += correct == null ? 0L : correct;
@@ -292,6 +292,7 @@ public class SolutionHistoryServiceImpl
                 .planType(toStringValue(row[13]))
 
                 .finishedAt(toLocalDateTime(row[14]))
+                .origin(toStringValue(row[15]))
 
                 .build();
     }
