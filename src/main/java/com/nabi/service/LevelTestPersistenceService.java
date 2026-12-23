@@ -37,6 +37,12 @@ import com.nabi.util.LevelTestSubjectCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+//레벨테스트 문제 사전 생성용 코
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
+import com.fasterxml.jackson.core.type.TypeReference;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -224,7 +230,222 @@ public class LevelTestPersistenceService {
                 .message("레벨테스트가 생성되었습니다.")
                 .build();
     }
-
+    
+	 // ========================================
+	 // 발표용 사전 생성 문제 재사용 (삭제 필요)
+	 // ========================================
+	
+	 @Transactional
+	 public LevelTestStartResponseDto startPreGeneratedTest(
+	         Long memberId,
+	         Long sourceSessionId,
+	         LevelTestStartRequestDto request
+	 ) {
+	
+	     // 1. 기존 응시 세션 조회
+	     LevelTestSession sourceSession =
+	             sessionRepository
+	                     .findBySessionIdAndMember_MemberId(
+	                             sourceSessionId,
+	                             memberId
+	                     )
+	                     .orElse(null);
+	
+	     if (sourceSession == null) {
+	         return null;
+	     }
+	
+	     // 2. 학년 일치 여부
+	     if (!request.getGradeLevel()
+	             .equals(sourceSession.getGradeLevel())) {
+	         return null;
+	     }
+	
+	     // 3. 기존 학습 목표 및 범위 확인
+	     Map<String, Object> sourceScope;
+	
+	     try {
+	         sourceScope = objectMapper.readValue(
+	                 sourceSession.getScopeJson(),
+	                 new TypeReference<Map<String, Object>>() {}
+	         );
+	     } catch (JsonProcessingException e) {
+	         return null;
+	     }
+	
+	     if (sourceScope == null
+	             || !request.getGoal().equals(sourceScope.get("goal"))) {
+	         return null;
+	     }
+	
+	     Object scopeObject = sourceScope.get("scopes");
+	
+	     if (!(scopeObject instanceof Map)) {
+	         return null;
+	     }
+	
+	     Map<?, ?> sourceScopes = (Map<?, ?>) scopeObject;
+	
+	     for (String subjectCode : request.getSubjects()) {
+	
+	         if (!request.getScopes()
+	                 .get(subjectCode)
+	                 .equals(sourceScopes.get(subjectCode))) {
+	
+	             return null;
+	         }
+	     }
+	
+	     // 4. 사전 생성된 전체 문항 조회
+	     List<LevelTestSessionQuestion> sourceQuestions =
+	             sessionQuestionRepository.findSessionQuestions(
+	                     sourceSessionId,
+	                     memberId
+	             );
+	
+	     List<Question> selectedQuestions = new ArrayList<>();
+	
+	     Set<Long> selectedQuestionIds = new HashSet<>();
+	
+	     // 5. 선택한 과목별 15문항 추출
+	     for (String subjectCode : request.getSubjects()) {
+	
+	         String dbSubjectCode =
+	                 LevelTestSubjectCode.toDb(subjectCode);
+	
+	         List<Question> subjectQuestions =
+	                 sourceQuestions.stream()
+	                         .map(LevelTestSessionQuestion::getQuestion)
+	                         .filter(q ->
+	                                 dbSubjectCode.equals(
+	                                         q.getSubjectCode()
+	                                                 .getSubjectCode()
+	                                 )
+	                         )
+	                         .filter(q ->
+	                                 Boolean.TRUE.equals(q.getIsActive())
+	                         )
+	                         .filter(q ->
+	                                 "LEVEL_TEST_AI".equals(q.getSourceType())
+	                         )
+	                         .filter(q ->
+	                                 "MULTIPLE_CHOICE".equals(q.getQuestionType())
+	                         )
+	                         .filter(q ->
+	                                 request.getGradeLevel().equals(q.getGradeLevel())
+	                         )
+	                         .filter(q ->
+	                                 q.getOwnerMember() != null
+	                                 && memberId.equals(
+	                                         q.getOwnerMember().getMemberId()
+	                                 )
+	                         )
+	                         .filter(q -> q.getDifficulty() != null)
+	                         .sorted(
+	                                 Comparator.comparing(
+	                                         Question::getDifficulty
+	                                 )
+	                         )
+	                         .limit(15)
+	                         .collect(Collectors.toList());
+	
+	         // 과목별 15문항이 없으면 기존 AI 생성 사용
+	         if (subjectQuestions.size() != 15) {
+	             return null;
+	         }
+	
+	         // 중복 문항 방지
+	         for (Question question : subjectQuestions) {
+	
+	             if (!selectedQuestionIds.add(question.getQuestionId())) {
+	                 return null;
+	             }
+	
+	             selectedQuestions.add(question);
+	         }
+	     }
+	
+	     // 6. 회원 조회
+	     Member member = memberRepository.findById(memberId)
+	             .orElseThrow(() ->
+	                     new ResponseStatusException(
+	                             HttpStatus.UNAUTHORIZED,
+	                             "회원 정보가 존재하지 않습니다."
+	                     )
+	             );
+	
+	     // 7. 새로운 응시 조건 구성
+	     Map<String, Object> scopeData = new HashMap<>();
+	
+	     scopeData.put("goal", request.getGoal());
+	     scopeData.put("scopes", request.getScopes());
+	
+	     int timeLimitMinutes =
+	             request.getSubjects().size()
+	             * TIME_LIMIT_PER_SUBJECT;
+	
+	     // 8. 새로운 응시 세션 생성
+	     LevelTestSession session =
+	             LevelTestSession.builder()
+	                     .member(member)
+	                     .gradeLevel(request.getGradeLevel())
+	                     .subjectsJson(toJson(request.getSubjects()))
+	                     .scopeJson(toJson(scopeData))
+	                     .status("IN_PROGRESS")
+	                     .timeLimitMinutes(timeLimitMinutes)
+	                     .remainingSeconds(timeLimitMinutes * 60)
+	                     .timerStartedAt(null)
+	                     .startedAt(LocalDateTime.now())
+	                     .score("{}")
+	                     .build();
+	
+	     session = sessionRepository.save(session);
+	
+	     // 9. 기존 문제와 새로운 응시 세션 연결
+	     List<LevelTestSessionQuestion> sessionQuestions =
+	             new ArrayList<>();
+	
+	     int questionOrder = 1;
+	
+	     for (Question question : selectedQuestions) {
+	
+	         LevelTestSessionQuestion sessionQuestion =
+	                 LevelTestSessionQuestion.builder()
+	                         .session(session)
+	                         .question(question)
+	                         .questionOrder(questionOrder++)
+	                         .build();
+	
+	         sessionQuestions.add(sessionQuestion);
+	     }
+	
+	     sessionQuestionRepository.saveAll(sessionQuestions);
+	     sessionQuestionRepository.flush();
+	
+	     // 10. 사전 생성 문제 사용 로그
+	     log.info(
+	             "레벨테스트 사전 생성 문제 사용: "
+	             + "memberId={}, sourceSessionId={}, "
+	             + "sessionId={}, questionCount={}",
+	             memberId,
+	             sourceSessionId,
+	             session.getSessionId(),
+	             sessionQuestions.size()
+	     );
+	
+	     // 11. 시작 응답 반환
+	     return LevelTestStartResponseDto.builder()
+	             .success(true)
+	             .sessionId(session.getSessionId())
+	             .gradeLevel(session.getGradeLevel())
+	             .subjects(request.getSubjects())
+	             .questionsPerSubject(15)
+	             .totalQuestionCount(sessionQuestions.size())
+	             .status(session.getStatus())
+	             .message("레벨테스트가 생성되었습니다.")
+	             .build();
+	 }
+	 //(삭제 필요)
 
     // ========================================
     // 2. 저장 전 생성 결과 검증

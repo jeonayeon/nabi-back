@@ -70,6 +70,9 @@ import com.nabi.dto.leveltest.LevelTestSubmitResponseDto.ScoreSummary;
 import com.nabi.dto.leveltest.LevelTestSubmitResponseDto.SubjectScore;
 import com.nabi.dto.leveltest.LevelTestSubmitResponseDto.WeakUnit;
 
+// 레벨테스트 문제 사전 생성용 코드
+import org.springframework.beans.factory.annotation.Value;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -92,6 +95,14 @@ public class LevelTestServiceImpl implements LevelTestService {
     private final LevelTestWrongNoteSaveService levelTestWrongNoteSaveService;
 
     private final ObjectMapper objectMapper;
+    
+    // 발표용 사전 생성 문제 사용 여부 (삭제필요)
+    @Value("${level-test.pre-generated.enabled:false}")
+    private boolean preGeneratedEnabled;
+
+    // 발표용 사전 생성 응시 세션 ID (삭제필요)
+    @Value("${level-test.pre-generated.session-id:0}")
+    private Long preGeneratedSessionId;
 
 
     // ========================================
@@ -273,6 +284,27 @@ public class LevelTestServiceImpl implements LevelTestService {
                     "등록되지 않은 과목이 포함되어 있습니다."
             );
         }
+        
+        // 발표용 사전 생성 문제 우선 사용 (삭제필요)
+        if (preGeneratedEnabled
+                && preGeneratedSessionId != null
+                && preGeneratedSessionId > 0) {
+
+            LevelTestStartResponseDto preGeneratedResult =
+                    persistenceService.startPreGeneratedTest(
+                            memberId,
+                            preGeneratedSessionId,
+                            request
+                    );
+
+            if (preGeneratedResult != null) {
+                return preGeneratedResult;
+            }
+
+            log.info(
+                    "사전 생성 문제 조건 불일치: 기존 AI 생성 방식 사용"
+            );
+        }//(삭제필요)
 
         // 3-4. 생성 결과 저장 목록
         List<LevelTestGenerateResponseDto> generatedResults =

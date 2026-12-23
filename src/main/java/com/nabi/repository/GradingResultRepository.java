@@ -287,177 +287,10 @@ public interface GradingResultRepository
 	// 날짜 / 출처 / 과목 / 플랜 / 검색 / 페이지
 	// ========================================
 
-	@Query(
-	    value =
-	        "SELECT " +
-	        "    r.result_id, " +
-	        "    a.attempt_id, " +
-	        "    p.submission_id, " +
-	        "    q.question_id, " +
-	        "    q.question_no, " +
-	        "    p.learning_type, " +
-	        "    p.subject_code, " +
-	        "    sub.name AS subject_name, " +
-	        "    r.unit_name, " +
-	        "    q.question_text, " +
-	        "    r.is_correct, " +
-	        "    p.study_id, " +
-	        "    pl.plan_id, " +
-	        "    pl.plan_type, " +
-	        "    a.finished_at " +
-
-	        "FROM grading_result r " +
-
-	        "JOIN grading_attempt a " +
-	        "ON r.attempt_id = a.attempt_id " +
-
-	        "JOIN problem_submission p " +
-	        "ON a.submission_id = p.submission_id " +
-
-	        "JOIN submitted_question q " +
-	        "ON r.question_id = q.question_id " +
-	        "AND q.submission_id = p.submission_id " +
-
-	        "LEFT JOIN subject sub " +
-	        "ON p.subject_code = sub.subject_code " +
-
-	        "LEFT JOIN study st " +
-	        "ON p.study_id = st.study_id " +
-
-	        "LEFT JOIN plan pl " +
-	        "ON st.plan_id = pl.plan_id " +
-	        "AND pl.member_id = p.member_id " +
-
-	        "WHERE p.member_id = :memberId " +
-
-	        "AND a.status = 'SUCCESS' " +
-	        "AND r.status = 'SUCCESS' " +
-	        "AND r.is_correct IS NOT NULL " +
-
-	        "AND a.finished_at >= :startDateTime " +
-	        "AND a.finished_at < :endDateTime " +
-
-	        "AND (:learningType IS NULL " +
-	        "OR p.learning_type = :learningType) " +
-
-			"AND (:subjectCode IS NULL " +
-			"OR (CASE " +
-			"    WHEN p.subject_code = 'KOR' THEN 'KOREAN' " +
-			"    WHEN p.subject_code = 'ENG' THEN 'ENGLISH' " +
-			"    ELSE p.subject_code " +
-			"END) = :subjectCode) " +
-
-	        "AND (:planType IS NULL " +
-	        "OR pl.plan_type = :planType) " +
-
-	        "AND (:keyword IS NULL " +
-	        "OR LOCATE(:keyword, q.question_text) > 0 " +
-	        "OR LOCATE(:keyword, r.unit_name) > 0) " +
-
-	        "AND NOT EXISTS ( " +
-
-	        "    SELECT 1 " +
-	        "    FROM grading_result old_r " +
-
-	        "    JOIN grading_attempt old_a " +
-	        "    ON old_r.attempt_id = old_a.attempt_id " +
-
-	        "    WHERE old_a.submission_id = a.submission_id " +
-	        "    AND old_r.question_id = r.question_id " +
-
-	        "    AND old_a.status = 'SUCCESS' " +
-	        "    AND old_r.status = 'SUCCESS' " +
-	        "    AND old_r.is_correct IS NOT NULL " +
-
-	        "    AND ( " +
-	        "        old_a.finished_at < a.finished_at " +
-	        "        OR ( " +
-	        "            old_a.finished_at = a.finished_at " +
-	        "            AND old_a.attempt_id < a.attempt_id " +
-	        "        ) " +
-	        "    ) " +
-
-	        ") " +
-
-	        "ORDER BY a.finished_at DESC, " +
-	        "a.attempt_id DESC, q.sort_no ASC, r.result_id ASC",
-
-	    countQuery =
-	        "SELECT COUNT(*) " +
-
-	        "FROM grading_result r " +
-
-	        "JOIN grading_attempt a " +
-	        "ON r.attempt_id = a.attempt_id " +
-
-	        "JOIN problem_submission p " +
-	        "ON a.submission_id = p.submission_id " +
-
-	        "JOIN submitted_question q " +
-	        "ON r.question_id = q.question_id " +
-	        "AND q.submission_id = p.submission_id " +
-
-	        "LEFT JOIN study st " +
-	        "ON p.study_id = st.study_id " +
-
-	        "LEFT JOIN plan pl " +
-	        "ON st.plan_id = pl.plan_id " +
-	        "AND pl.member_id = p.member_id " +
-
-	        "WHERE p.member_id = :memberId " +
-
-	        "AND a.status = 'SUCCESS' " +
-	        "AND r.status = 'SUCCESS' " +
-	        "AND r.is_correct IS NOT NULL " +
-
-	        "AND a.finished_at >= :startDateTime " +
-	        "AND a.finished_at < :endDateTime " +
-
-	        "AND (:learningType IS NULL " +
-	        "OR p.learning_type = :learningType) " +
-
-			"AND (:subjectCode IS NULL " +
-			"OR (CASE " +
-			"    WHEN p.subject_code = 'KOR' THEN 'KOREAN' " +
-			"    WHEN p.subject_code = 'ENG' THEN 'ENGLISH' " +
-			"    ELSE p.subject_code " +
-			"END) = :subjectCode) " +
-
-	        "AND (:planType IS NULL " +
-	        "OR pl.plan_type = :planType) " +
-
-	        "AND (:keyword IS NULL " +
-	        "OR LOCATE(:keyword, q.question_text) > 0 " +
-	        "OR LOCATE(:keyword, r.unit_name) > 0) " +
-
-	        "AND NOT EXISTS ( " +
-
-	        "    SELECT 1 " +
-	        "    FROM grading_result old_r " +
-
-	        "    JOIN grading_attempt old_a " +
-	        "    ON old_r.attempt_id = old_a.attempt_id " +
-
-	        "    WHERE old_a.submission_id = a.submission_id " +
-	        "    AND old_r.question_id = r.question_id " +
-
-	        "    AND old_a.status = 'SUCCESS' " +
-	        "    AND old_r.status = 'SUCCESS' " +
-	        "    AND old_r.is_correct IS NOT NULL " +
-
-	        "    AND ( " +
-	        "        old_a.finished_at < a.finished_at " +
-	        "        OR ( " +
-	        "            old_a.finished_at = a.finished_at " +
-	        "            AND old_a.attempt_id < a.attempt_id " +
-	        "        ) " +
-	        "    ) " +
-
-	        ") ",
-
-	    nativeQuery = true
-	)
-	Page<Object[]> findSolutionHistory(
+	@Query(value = "SELECT h.*" + SolutionHistorySql.FROM + SolutionHistorySql.FILTERS
+                + " ORDER BY h.recorded DESC,h.origin,h.attempt DESC,h.seq,h.id",
+           countQuery = "SELECT COUNT(*)" + SolutionHistorySql.FROM + SolutionHistorySql.FILTERS, nativeQuery = true)
+    Page<Object[]> findSolutionHistory(
 	    @Param("memberId") Long memberId,
 	    @Param("startDateTime") LocalDateTime startDateTime,
 	    @Param("endDateTime") LocalDateTime endDateTime,
@@ -469,6 +302,10 @@ public interface GradingResultRepository
 	);
 	
 	// ========================================
+    @Query(value = "SELECT COUNT(*),COALESCE(SUM(h.correct),0)" + SolutionHistorySql.FROM, nativeQuery = true)
+    List<Object[]> solutionHistoryTotals(@Param("memberId") Long memberId,
+            @Param("startDateTime") LocalDateTime start, @Param("endDateTime") LocalDateTime end);
+
 	// 11. 과목별 약점 분석 조회
 	// 최초 성공 채점 결과 및 오답 원인·해결 상태
 	// ========================================
