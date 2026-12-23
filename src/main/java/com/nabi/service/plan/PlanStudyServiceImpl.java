@@ -120,7 +120,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 
 	// ───────── 학습 세트: 개념 카드 + 예제 5문제 (크레딧 한 번) ─────────
 
-	// 세트 하나를 만드는 일. 개념 카드는 [학습 시작] 요청 안에서 만들고, 문제는 학생이 개념을 읽는 동안 뒤에서 만든다
+	// 세트 하나를 만드는 일. 개념 카드를 먼저 만들고 이어서 문제를 만든다. [학습 시작]은 둘 다 끝날 때까지 기다린다
 	private static class SetJob {
 		final CompletableFuture<Boolean> concept = new CompletableFuture<>();   // 값: 카드를 이번에 새로 만들었는지
 		final CompletableFuture<Void> problems = new CompletableFuture<>();
@@ -129,7 +129,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 	// 같은 제안의 세트를 동시에 두 번 만들지 않게 (두 번 누름, StrictMode). 키는 suggestId (한 제안은 할 일 하나)
 	private static final Map<Long, SetJob> SET_JOBS = new ConcurrentHashMap<>();
 
-	// 문제를 뒤에서 만드는 스레드. 로그인 정보를 넘겨서 AI 호출 기록에 회원이 남게 한다
+	// 문제를 만드는 스레드 (학생이 기다리다 화면을 나가도 끝까지 만든다). 로그인 정보를 넘겨서 AI 호출 기록에 회원이 남게 한다
 	private static final ExecutorService SET_EXEC = new DelegatingSecurityContextExecutorService(
 			Executors.newFixedThreadPool(4, r -> {
 				Thread t = new Thread(r, "plan-study-set");
@@ -165,7 +165,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("made", info.conceptMade);                        // 개념 카드
 		out.put("problemsMade", info.problemsMade);
-		out.put("making", making);                                // 지금 만드는 중 (문제는 뒤에서 만든다)
+		out.put("making", making);                                // 지금 만드는 중
 		out.put("canMake", info.active);
 		out.put("needCredit", !done && !making && info.active
 				&& planCreditService.needsSuggestCharge(memberId, info.suggestId, info.conceptMade));
@@ -179,7 +179,9 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 		SetJob job = beginSet(memberId, studyId, true);
 		if (job == null) return false;
 		try {
-			return job.concept.get(3, TimeUnit.MINUTES);
+			boolean created = job.concept.get(3, TimeUnit.MINUTES);
+			job.problems.get(5, TimeUnit.MINUTES);   // 개념 카드는 문제까지 다 만든 뒤에 보여 준다
+			return created;
 		} catch (ExecutionException e) {
 			throw unwrap(e);
 		}
@@ -221,16 +223,18 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 			throw e;
 		}
 
-		// 문제는 뒤에서: 카드와 문제가 모두 저장되면 확정, 문제를 못 만들면 전액 돌려준다
+		// 이어서 문제: 카드와 문제가 모두 저장되면 확정, 문제를 못 만들면 전액 돌려준다
 		final String k = key;
 		SET_EXEC.execute(() -> {
 			try {
 				prepareProblems(studyId);
 				if (k != null) tx.executeWithoutResult(s -> planCreditService.completeSuggest(memberId, k));
+				SET_JOBS.remove(suggestId, mine);   // 기다리던 요청이 깨어나 상태를 볼 때 '만드는 중'이 아니게 먼저 뺀다
 				mine.problems.complete(null);
 			} catch (Exception e) {
 				System.out.println("[set] study " + studyId + " 문제 만들기 실패: " + e.getMessage());
 				refundQuietly(memberId, k);
+				SET_JOBS.remove(suggestId, mine);
 				mine.problems.completeExceptionally(e);
 			} finally {
 				SET_JOBS.remove(suggestId, mine);
@@ -302,7 +306,7 @@ public class PlanStudyServiceImpl implements PlanStudyService {
 	@Override
 	public Map<String, Object> getProblems(Long memberId, Long studyId) throws Exception {
 		TransactionTemplate tx = new TransactionTemplate(transactionManager);
-		// 문제는 [학습 시작] 뒤 뒤에서 만든다. 아직 만드는 중이면 끝날 때까지 기다리고,
+		// 문제는 [학습 시작] 때 카드와 함께 만든다. 아직 만드는 중이면 끝날 때까지 기다리고,
 		// 서버가 멈춰 끝맺지 못한 세트면 새로 차감하지 않고 이어 만든다 (본인 할 일인지는 beginSet이 본다)
 		SetJob job = beginSet(memberId, studyId, false);
 		boolean created = job != null;

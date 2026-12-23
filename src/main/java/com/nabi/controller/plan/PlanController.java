@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -64,7 +65,8 @@ public class PlanController {
 		}
 	}
 
-	//ai제안 [학습 시작]: 세트에 없는 것이 있으면 크레딧을 받고 개념 카드를 만들고(문제는 뒤에서), 카드를 준다
+	//ai제안 [학습 시작]: 세트에 없는 것이 있으면 크레딧을 받고 개념 카드와 예제 5문제를 모두 만든 뒤 카드를 준다
+	//409 {"error":"SET_FAILED"}: 만들지 못해 크레딧을 돌려줬다 → 화면이 다시 만들기를 안내한다
 	//이미 다 있으면 저장된 카드를 그대로 준다. 응답의 planType으로 화면 테마를 고른다
 	@PostMapping("/plan/study/concept")
 	public ResponseEntity<Map<String, Object>> makeConcept(@AuthenticationPrincipal PrincipalDetails principalDetails,
@@ -79,6 +81,13 @@ public class PlanController {
 			throw e;
 		} catch (Exception e) {
 			e.printStackTrace();
+			try {                                                 // 만들다 실패해 크레딧을 돌려준 세트면 409로 알린다
+				Map<String, Object> st = planStudyService.setState(principalDetails.getMember().getMemberId(), studyId);
+				if (Boolean.TRUE.equals(st.get("needCredit"))) {
+					return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "SET_FAILED"));
+				}
+			} catch (Exception ignore) {
+			}
 			return ResponseEntity.badRequest().body(null);
 		}
 	}

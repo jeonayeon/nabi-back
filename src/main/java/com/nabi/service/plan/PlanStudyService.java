@@ -11,12 +11,12 @@ import java.util.Map;
 public interface PlanStudyService {
 	// 학습 세트(개념 카드 + 예제 5문제) 상태: made(카드), problemsMade, making(만드는 중), canMake, needCredit(시작하면 새로 차감), planType, title
 	Map<String, Object> setState(Long memberId, Long studyId) throws Exception;
-	// [학습 시작]: 세트에 없는 것을 만든다. 크레딧을 선차감하고 개념 카드는 바로 만든 뒤, 문제는 뒤에서 만든다.
+	// [학습 시작]: 세트에 없는 것을 만든다. 크레딧을 선차감하고 개념 카드와 문제를 차례로 만들며, 둘 다 끝날 때까지 기다린다.
 	// 둘 다 저장되면 확정, 하나라도 실패하면 전액 환불. 이미 낸 세트는 차감하지 않는다. 카드를 새로 만들었으면 true
 	boolean startSet(Long memberId, Long studyId) throws Exception;
 	// 예제 5문제를 만들어 study_problem에 저장한다. 개념 카드가 있어야 한다. 크레딧은 받지 않으므로 세트(beginSet)에서만 부른다. 이미 있으면 false
 	boolean prepareProblems(Long studyId) throws Exception;
-	// 화면용 예제 5문제: 본인 할 일인지 확인하고 저장본을 준다. 뒤에서 만드는 중이면 기다린다. 정답·해설·힌트는 보내지 않는다
+	// 화면용 예제 5문제: 본인 할 일인지 확인하고 저장본을 준다. 만드는 중이면 기다린다. 정답·해설·힌트는 보내지 않는다
 	Map<String, Object> getProblems(Long memberId, Long studyId) throws Exception;
 	// 처음 풀기(FIRST) 제출: 답을 저장하고 채점한 뒤 AI 한 줄 진단을 붙여 결과를 준다. 이미 제출했으면 저장된 결과를 준다
 	// answers: [{studyProblemId, choice}] — choice는 0부터, null이면 모르겠어요, 목록에 없는 문제는 안 푼 것
