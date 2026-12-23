@@ -64,7 +64,11 @@ public class LevelTestPersistenceService {
 
     private final ObjectMapper objectMapper;
 
- // 사전 생성 문제의 학습 범위
+    // 사전 생성 문제의 학년
+    @Value("${level-test.pre-generated.grade:11}")
+    private Integer preGeneratedGrade;
+
+    // 사전 생성 문제의 학습 범위
     @Value("${level-test.pre-generated.scope:ALL}")
     private String preGeneratedScope;
 
@@ -246,11 +250,11 @@ public class LevelTestPersistenceService {
 	 ) {
 	
 	     // 1. 사전 생성 문제의 출제 조건 확인
-	     // 고2 / 내신 / 전체 범위
-	
-	     if (!Integer.valueOf(11).equals(request.getGradeLevel())) {
-	         return null;
-	     }
+		 // 설정된 학년 / 내신 / 설정된 학습 범위
+
+		 if (!preGeneratedGrade.equals(request.getGradeLevel())) {
+		     return null;
+		 }
 	
 	     if (!"NAESIN".equals(request.getGoal())) {
 	         return null;
