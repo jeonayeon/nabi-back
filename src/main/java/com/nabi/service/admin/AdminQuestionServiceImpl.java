@@ -96,7 +96,7 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
 		
 		Question question = questionRepository.findById(questionId).orElseThrow(()->new Exception("존재하지 않는 문제건입니다."));
 		
-		question.setReviewStatus("APPROVE");
+		question.setReviewStatus("APPROVED"); // 화면·필터·기존 데이터와 같은 값으로 통일
 		questionRepository.save(question);
 
 		// 문제 보유 회원에게 승인 알림 (FCM 푸시 + DB 저장)
